@@ -229,6 +229,13 @@ test('second-order: an injection saved earlier is stopped when the app reuses it
   });
 });
 
+test('second-order: a stored name padded past any length is still caught', async () => {
+  await serve(notesApp(), async (url) => {
+    const saved = await (await post(`${url}/users`, { name: `${'a'.repeat(10_000)}' OR '1'='1` })).json();
+    assert.equal((await get(`${url}/users/${saved.id}/orders`)).status, 403);
+  });
+});
+
 test('second-order: stored names with quotes, used safely or harmlessly, pass', async () => {
   await serve(notesApp(), async (url) => {
     const ali = await (await post(`${url}/users`, { name: 'ali' })).json();
