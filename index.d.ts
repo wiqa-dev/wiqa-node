@@ -19,6 +19,19 @@ export interface Options {
   trustedProxies?: number;
   eventsFile?: string;
   maxBody?: number;
+  loginLimit?: number;
+  loginMinutes?: number;
+  hideErrors?: boolean;
+  maxUpload?: number;
+  crossSite?: 'off' | 'log' | 'block';
+  trustedOrigins?: string[];
+}
+
+export interface Upload {
+  field: string;
+  filename: string;
+  contentType: string;
+  head: Buffer; // the first 64 KB of the content
 }
 
 export class WiqaBlocked extends Error {
@@ -43,4 +56,8 @@ export function scanJson(body: unknown): Finding[];
 export function regexRisk(value: string): boolean;
 export function xssRisk(value: string): boolean;
 export function patchCollectionClass(cls: Function): boolean;
+export function setUser(userId: unknown, options?: { also?: unknown[]; admin?: boolean }): void;
+export function ownedBy(target: string | Function, field?: string, options?: { sharedIf?: (record: any) => boolean; monitor?: boolean }): void;
+export function clearOwnershipRules(): void;
+export function checkUpload(upload: Upload): Finding | null;
 export const MODES: Mode[];

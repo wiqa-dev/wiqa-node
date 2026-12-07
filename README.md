@@ -1,6 +1,6 @@
 # Wiqa for Node — وِقاء
 
-In-app protection for Node web apps. It flags user input only when it reaches a dangerous call **in a dangerous shape**: user text that changes a SQL statement or a shell command, a path that leaves its folder, a host the user chose that resolves inside your network, or a MongoDB operator the user sent that reached the query. Ordinary text, Arabic included, passes.
+In-app protection for Node web apps. It flags user input only when it reaches a dangerous call **in a dangerous shape**: user text that changes a SQL statement or a shell command, a path that leaves its folder, a host the user chose that resolves inside your network, a MongoDB operator the user sent that reached the query, a record id that opens someone else's data, an upload that is not what it claims to be. Ordinary text, Arabic included, passes.
 
 The checks run in the Wiqa engine, written in Rust and compiled to WebAssembly (`wasm/wiqa_engine.wasm`, ~100 KB, no native build). This package hooks the calls and the frameworks.
 
@@ -26,7 +26,14 @@ app.use(wiqa.express({ mode: 'monitor' }));   // watch first, then 'block'
 | Next.js route handlers, Remix, SvelteKit, Bun/Deno serve | `export const POST = wiqa.fetch(handler, opts)` |
 | Plain `http` | `http.createServer(wiqa.http(handler, opts))` (query and path only; the body is the handler's) |
 
-Options: `mode` (`monitor` | `block`), `logger`, `onFinding(finding, path)`, `blockMessage`, `banAfter`, `banMinutes`, `clientIpHeader`, `trustedProxies`, `eventsFile` (JSON lines, same format as wiqa-python, for the monthly report).
+Options: `mode` (`monitor` | `block`), `logger`, `onFinding(finding, path)`, `blockMessage`, `banAfter`, `banMinutes`, `clientIpHeader`, `trustedProxies`, `eventsFile` (JSON lines, same format as wiqa-python, for the monthly report), `loginLimit`, `loginMinutes`, `hideErrors` (default `true`), `maxUpload`, `crossSite` (`off` | `log` | `block`, default `log`), `trustedOrigins` (payment pages that post back through the browser).
+
+Record ownership (IDOR), in your auth middleware and at startup:
+
+```js
+wiqa.ownedBy('orders', 'ownerId', { sharedIf: (o) => o.public });  // a collection name, a Mongoose model or a Sequelize model
+app.use((req, res, next) => { if (req.user) wiqa.setUser(req.user.id, { also: [req.user.teamId], admin: req.user.isAdmin }); next(); });
+```
 
 In block mode the request gets `403 {"error":"blocked_by_wiqa","kind":...,"reference":...}` — even when the app catches the error and tries to answer 200 or 500.
 
@@ -40,11 +47,20 @@ In block mode the request gets `403 {"error":"blocked_by_wiqa","kind":...,"refer
 | Path traversal | `fs` callback, sync and promises APIs, including paths built with `path.join` |
 | SSRF | every TCP connection (`net.Socket#connect`: http, https, undici, drivers) and `fetch` |
 | NoSQL operators, ReDoS, XSS in the request | at the door, before the app runs |
+| IDOR (someone else's record, by id) | `mongodb` / Mongoose reads and single-record writes, Sequelize `afterFind`; needs `ownedBy` + `setUser`. Walking your own ids never fires |
+| Login brute force | any request with a password-like field answered 400/401/403, per address + login path + account, plus a spray count per path; `loginLimit` |
+| Error-page leaks | 5xx bodies with a Node stack trace or a database error (Sequelize, TypeORM, Prisma, MongoDB, pg, mysql, sqlite); replaced by a plain 500 in block mode |
+| Risky settings (warned once) | session cookies without `HttpOnly`/`Secure`, CORS `*`/`null` with credentials |
+| Unsafe deserialization | `node-serialize`, `js-yaml` with a JavaScript-capable schema (js-yaml 3 default), `vm.runIn*Context` / `vm.Script` / `vm.compileFunction` on data the user sent (plain, base64, hex, cookies) |
+| Weak password hashing (warned once) | `crypto.createHash` / `crypto.hash` with md5 or sha1 over the request's password |
+| JWT misuse (warned once) | `jsonwebtoken`: short or well-known HMAC secrets, `none` allowed in `verify` |
+| Malicious uploads | multer (also `@koa/multer`; a blocked file is removed from storage), express-fileupload, formidable / koa-body, `@fastify/multipart` with `attachFieldsToBody`, `request.formData()` in fetch handlers and Hono |
+| Cross-site requests (CSRF) | browser requests with cookies that the browser marks cross-site; logged by default, `crossSite: 'block'` to stop them |
 
-Not yet in Node (present in wiqa-python): IDOR, login brute force, error-page leaks, cookie/CORS settings, unsafe deserialization, weak password hashing, JWT misuse, malicious uploads, cross-site requests. Prisma runs its own query engine and is not hooked.
+Not covered: Prisma (its own query engine), `jose` (ESM-only exports cannot be hooked), DEBUG-style settings (Node has no single flag; leaked stack traces are caught instead), uploads streamed with `request.file()` in Fastify, and the request body in the plain `http` adapter.
 
 ## Tests
 
-`npm test` — 206 tests: the same attack and harmless cases as wiqa-python's `test_evasion.py`, the same app on Express, Fastify, Koa, Hono, NestJS, a fetch handler and plain http, and the real `pg`, `mysql2`, `mongodb` and `http` stacks.
+`npm test` — 271 tests: the same attack and harmless cases as wiqa-python's `test_evasion.py`, `test_idor.py`, `test_response_checks.py`, `test_unsafe.py` and `test_v09.py`; the same apps on Express, Fastify, Koa, Hono, NestJS, a fetch handler and plain http; the real `pg`, `mysql2`, `mongodb`, `multer`, `jsonwebtoken` and `http` stacks.
 
 Rebuild the engine: in `../wiqa-engine`, `cargo build --release --target wasm32-unknown-unknown` and copy `target/wasm32-unknown-unknown/release/wiqa_engine.wasm` to `wasm/`.

@@ -1,11 +1,14 @@
 'use strict';
 // Wiqa (وِقاء) for Node: in-app protection against SQL, NoSQL and command injection, path traversal,
-// SSRF, ReDoS and XSS. The checks run in the Rust engine (WebAssembly); this package hooks the calls.
+// SSRF, ReDoS, XSS, IDOR, login brute force, error leaks, unsafe deserialization, malicious uploads and
+// cross-site requests, plus warnings for weak password hashing, JWT misuse and risky settings. The checks run in the Rust engine (WebAssembly); this package hooks the calls.
 const { Engine, installGuards, MODES } = require('./lib/core');
 const { WiqaBlocked } = require('./lib/context');
 const { explain } = require('./lib/messages');
 const detect = require('./lib/detect');
 const mongo = require('./lib/guards/mongo');
+const idor = require('./lib/idor');
+const upload = require('./lib/upload');
 const { express, fastify, koa, http } = require('./lib/adapters/node');
 const { fetch, hono } = require('./lib/adapters/fetch');
 
@@ -31,6 +34,8 @@ function nestModule(options = {}) {
 module.exports = {
   express, fastify, koa, hono, fetch, http,
   nestModule,
+  setUser: idor.setUser, ownedBy: idor.ownedBy, clearOwnershipRules: idor.clearRules,
+  checkUpload: upload.checkUpload,
   Engine, WiqaBlocked, MODES, installGuards, explain,
   scanQuery: detect.scanQuery, scanJson: detect.scanJson, scanForm: detect.scanForm,
   regexRisk: detect.regexRisk, xssRisk: detect.xssRisk,
