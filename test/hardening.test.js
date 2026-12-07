@@ -12,7 +12,8 @@ const path = require('node:path');
 const wiqa = require('..');
 const express = require('express');
 const { DatabaseSync } = require('node:sqlite');
-const { RequestInputs, run } = require('../lib/context');
+const { RequestInputs, run, collect } = require('../lib/context');
+const mongo = require('../lib/guards/mongo');
 const ssrf = require('../lib/guards/ssrf');
 
 const quiet = { warn() {}, error() {}, info() {} };
@@ -156,6 +157,28 @@ test('cookies, custom headers, base64 cursors and JSON inside a parameter are tr
     assert.deepEqual(await (await fetch(`${url}/tenant`, { headers: { 'x-tenant': 'ali' } })).json(), ['ali']);
     assert.deepEqual(await (await fetch(`${url}/page?cursor=${Buffer.from('ali').toString('base64')}`)).json(), ['ali']);
   });
+});
+
+test('padding cannot push the real value past a limit: cookies, base64, JSON fields, Mongo filters', async () => {
+  const tenantCookie = (header) => decodeURIComponent(String(header).split('; ').find((c) => c.startsWith('tenant=')).slice(7));
+  await serve(appWith((app) => {
+    app.get('/cookie', (req, res) => res.json(search(tenantCookie(req.headers.cookie))));
+    app.get('/page', (req, res) => res.json(search(Buffer.from(req.query.cursor, 'base64').toString().trim())));
+    app.post('/filters', (req, res) => res.json(search(JSON.parse(req.body.f300).name)));
+  }), async (url) => {
+    const dummies = Array.from({ length: 200 }, (_, i) => `c${i}=v${i}`).join('; ');
+    assert.equal((await fetch(`${url}/cookie`, { headers: { cookie: `${dummies}; tenant=${encodeURIComponent(ATTACK)}` } })).status, 403);
+    const longCursor = Buffer.from(`${ATTACK}${' '.repeat(6_000)}`).toString('base64');
+    assert.equal((await fetch(`${url}/page?cursor=${encodeURIComponent(longCursor)}`)).status, 403);
+    const fields = Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`f${i}`, '{}']));
+    fields.f300 = JSON.stringify({ name: ATTACK });
+    assert.equal((await post(`${url}/filters`, fields)).status, 403);
+  });
+  const body = { tags: Array.from({ length: 6_000 }, (_, i) => `t${i}`), password: { $ne: '' } };
+  const inputs = collect({ body, path: '/login' });
+  // the app writes its own $all around the user's long list, then copies the password field over
+  const spec = { active: true, tags: { $all: body.tags }, password: body.password };
+  assert.ok(mongo.check(spec, inputs, 'mongo.users.find').some((f) => f.kind === 'nosql-injection'));
 });
 
 test('prose that mentions a regex and JSON Schema keys are not blocked; $regex abuse still is', async () => {
