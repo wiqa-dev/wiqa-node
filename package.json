@@ -1,7 +1,7 @@
 {
   "name": "wiqa",
   "version": "0.1.0",
-  "description": "In-app protection for Node (Express, Fastify, Koa, Hono, NestJS, Next.js) against SQL, NoSQL and command injection, path traversal, SSRF, ReDoS and XSS. Rust engine compiled to WebAssembly.",
+  "description": "In-app protection for Node (Express, Fastify, Koa, Hono, NestJS, Next.js): SQL, NoSQL and command injection, path traversal, SSRF, IDOR, brute force, malicious uploads, CSRF and more. Rust engine compiled to WebAssembly.",
   "main": "index.js",
   "types": "index.d.ts",
   "files": [
@@ -18,6 +18,14 @@
   },
   "license": "Apache-2.0",
   "author": "essamaboelmgd",
+  "homepage": "https://wiqa.shift-agency.net",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wiqa-dev/wiqa-node.git"
+  },
+  "bugs": {
+    "url": "https://github.com/wiqa-dev/wiqa-node/issues"
+  },
   "keywords": [
     "security",
     "waf",
