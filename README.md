@@ -57,10 +57,12 @@ In block mode the request gets `403 {"error":"blocked_by_wiqa","kind":...,"refer
 | Malicious uploads | multer (also `@koa/multer`; a blocked file is removed from storage), express-fileupload, formidable / koa-body, `@fastify/multipart` with `attachFieldsToBody`, `request.formData()` in fetch handlers and Hono |
 | Cross-site requests (CSRF) | browser requests with cookies that the browser marks cross-site; logged by default, `crossSite: 'block'` to stop them |
 
+What counts as user input: query and form fields, JSON at any depth (also JSON or base64 sent inside a value), path segments, cookies, `User-Agent`, `Referer` and custom `X-*` headers, multipart fields and file names. Values are kept whole: padding a request with thousands of values or a very long value does not hide a payload, and a request too large or too deep to inspect whole (over 8 MB of text, 256 levels, or a fetch-handler body over `maxBody`) is reported as `oversized-input` and refused in block mode. A body parsed after wiqa ran (wiqa mounted before `express.json()`, or multer on a route) is still read when a query, command, file or connection is made. Redirects followed by `fetch` are checked hop by hop.
+
 Not covered: Prisma (its own query engine), `jose` (ESM-only exports cannot be hooked), DEBUG-style settings (Node has no single flag; leaked stack traces are caught instead), uploads streamed with `request.file()` in Fastify, and the request body in the plain `http` adapter.
 
 ## Tests
 
-`npm test` — 271 tests: the same attack and harmless cases as wiqa-python's `test_evasion.py`, `test_idor.py`, `test_response_checks.py`, `test_unsafe.py` and `test_v09.py`; the same apps on Express, Fastify, Koa, Hono, NestJS, a fetch handler and plain http; the real `pg`, `mysql2`, `mongodb`, `multer`, `jsonwebtoken` and `http` stacks.
+`npm test` — 285 tests: the same attack and harmless cases as wiqa-python's `test_evasion.py`, `test_idor.py`, `test_response_checks.py`, `test_unsafe.py` and `test_v09.py`; the same apps on Express, Fastify, Koa, Hono, NestJS, a fetch handler and plain http; the real `pg`, `mysql2`, `mongodb`, `multer`, `jsonwebtoken` and `http` stacks; and `hardening.test.js`, one test per bypass found in the red-team review before the first release.
 
 Rebuild the engine: in `../wiqa-engine`, `cargo build --release --target wasm32-unknown-unknown` and copy `target/wasm32-unknown-unknown/release/wiqa_engine.wasm` to `wasm/`.
