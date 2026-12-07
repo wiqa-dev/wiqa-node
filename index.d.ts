@@ -25,6 +25,8 @@ export interface Options {
   maxUpload?: number;
   crossSite?: 'off' | 'log' | 'block';
   trustedOrigins?: string[];
+  redirectHosts?: string[];
+  massAssignment?: 'off' | 'log' | 'block';
 }
 
 export interface Upload {

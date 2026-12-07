@@ -26,16 +26,86 @@ app.use(wiqa.express({ mode: 'monitor' }));   // watch first, then 'block'
 | Next.js route handlers, Remix, SvelteKit, Bun/Deno serve | `export const POST = wiqa.fetch(handler, opts)` |
 | Plain `http` | `http.createServer(wiqa.http(handler, opts))` (query and path only; the body is the handler's) |
 
-Options: `mode` (`monitor` | `block`), `logger`, `onFinding(finding, path)`, `blockMessage`, `banAfter`, `banMinutes`, `clientIpHeader`, `trustedProxies`, `eventsFile` (JSON lines, same format as wiqa-python, for the monthly report), `loginLimit`, `loginMinutes`, `hideErrors` (default `true`), `maxUpload`, `crossSite` (`off` | `log` | `block`, default `log`), `trustedOrigins` (payment pages that post back through the browser).
+- `monitor`: nothing changes for your users. Each finding is logged (`logger.warn`) with the reason in Arabic and English and how to fix it.
+- `block`: the dangerous call is stopped before it runs and the request gets `403`, even when your code catches the error and tries to answer 200 or 500.
 
-Record ownership (IDOR), in your auth middleware and at startup:
+### All options
+
+Every adapter takes the same options: `wiqa.express(opts)`, `wiqa.fastify(opts)`, `wiqa.koa(opts)`, `wiqa.hono(opts)`, `wiqa.fetch(handler, opts)`, `wiqa.http(handler, opts)`, `wiqa.nestModule(opts)`.
+
+| Option | Default | What it does |
+|---|---|---|
+| `mode` | `'monitor'` | `'monitor'` logs only; `'block'` stops the attack with a 403 |
+| `logger` | `console` | anything with `warn(line)` and `error(line)` (pino, winston...) |
+| `onFinding` | none | `onFinding(finding, path)` for each finding, to send it to your own alerts |
+| `guardQueries` | `true` | `false` checks the request only, with no hooks on the database, commands, files and connections |
+| `blockMessage` | `'تم رفض الطلب لأسباب أمنية. / Request blocked for security reasons.'` | the `detail` text a blocked user sees |
+| `banAfter` | `0` (off) | ban an address after this many attacking requests within `banMinutes` |
+| `banMinutes` | `15` | how long a ban lasts, and the window attacks are counted in |
+| `banMessage` | Arabic + English, with `{minutes}` | the `detail` a banned user sees |
+| `clientIpHeader` | none | the header your proxy puts the visitor's address in: `'cf-connecting-ip'` behind Cloudflare, `'x-real-ip'` or `'x-forwarded-for'` behind nginx |
+| `trustedProxies` | `1` | how many of your proxies add to `X-Forwarded-For` (it is read from the right) |
+| `loginLimit` | `0` (off) | failed sign-ins on one account from one address before that login path answers 429 |
+| `loginMinutes` | `15` | how long a login lock lasts |
+| `hideErrors` | `true` | in block mode, a 5xx page that shows a stack trace or a database error is replaced by a plain 500 with a reference |
+| `maxBody` | `1000000` | fetch handlers and Hono: a body over this size is refused as `oversized-input` |
+| `maxUpload` | `20000000` | multipart bodies up to this size are read and each file judged by its content |
+| `crossSite` | `'log'` | requests the browser marks as coming from another site with your cookies (CSRF): `'off'`, `'log'` or `'block'` |
+| `trustedOrigins` | `[]` | sites allowed to post back through the browser, such as a payment page: `['https://accept.paymob.com']` |
+| `redirectHosts` | `[]` | outside sites the app may send visitors to: `['pay.example.com', '.partner.org']` (a leading dot allows subdomains) |
+| `massAssignment` | `'log'` | privileged fields saved straight from the request: `'off'`, `'log'` or `'block'` |
+| `eventsFile` | none | a JSON-lines file of events for the monthly report (times, kinds, paths and addresses; never what was typed) |
+
+### What a blocked user sees
+
+```json
+{"detail": "تم رفض الطلب لأسباب أمنية. / Request blocked for security reasons.",
+ "error": "blocked_by_wiqa", "kind": "sql-injection", "reference": "9f3a1c2e"}
+```
+
+The explanation and the fix stay in your log. The user gets only a `reference` that matches the log line (`ref=9f3a1c2e`), so support can find the exact event. Change the text with `blockMessage`.
+
+### Temporary bans for repeat attackers (optional)
+
+```js
+app.use(wiqa.express({
+  mode: 'block',
+  banAfter: 5,                          // 5 attacking requests within banMinutes -> banned
+  banMinutes: 15,
+  clientIpHeader: 'cf-connecting-ip',   // behind Cloudflare
+}));
+```
+
+A banned address gets `403` with `error: "banned_by_wiqa"` and a `Retry-After` header. In monitor mode nobody is banned; the log says `would-ban`, so you can pick a threshold safely. Behind a proxy every request seems to come from the proxy, so **set `clientIpHeader`**, or one attacker could get everyone banned; wiqa warns if it sees a proxy without it, and never bans loopback addresses. Bans live in memory per process.
+
+### Login brute force, error pages and settings
+
+```js
+app.use(wiqa.express({ mode: 'block', loginLimit: 5, loginMinutes: 15 }));
+```
+
+- `loginLimit`: a request with a password-like field (`password`, `passphrase`, `otp`, `pin`, also nested or in GraphQL `variables`) answered 400/401/403 is one failed sign-in. After `loginLimit` failures on one account from one address, that login path answers `429` for that address for `loginMinutes`. A success on the same account clears its count; 4 × `loginLimit` failures across any accounts lock the address too. Requests without a password field (an expired token answered 401) never count.
+- `hideErrors`: in block mode a 5xx body with a Node stack trace or a database error (Sequelize, TypeORM, Prisma, MongoDB, pg, mysql, sqlite) is replaced by `{"detail": "حصل خطأ في السيرفر. / Something went wrong on our side.", "reference": ...}`; the original is logged.
+- Settings, warned once per process: session cookies without `HttpOnly` (or `Secure` over HTTPS), CORS that sends credentials to `*` or `null`.
+
+### Monthly report in Arabic
+
+`eventsFile: '/var/log/wiqa/events.jsonl'` writes the same format as wiqa-python, so the same report tool makes the page:
+
+```bash
+python -m wiqa.report /var/log/wiqa/events.jsonl --month 2026-12 --site "متجر الريحان" -o report.html
+```
+
+### Stop users opening each other's records (IDOR, opt-in)
+
+In your auth middleware and at startup:
 
 ```js
 wiqa.ownedBy('orders', 'ownerId', { sharedIf: (o) => o.public });  // a collection name, a Mongoose model or a Sequelize model
 app.use((req, res, next) => { if (req.user) wiqa.setUser(req.user.id, { also: [req.user.teamId], admin: req.user.isAdmin }); next(); });
 ```
 
-In block mode the request gets `403 {"error":"blocked_by_wiqa","kind":...,"reference":...}` — even when the app catches the error and tries to answer 200 or 500.
+A request is flagged only when the user named the record (its id is in the path or an id-like field), and the record belongs to someone else. A user opening their own records in order is never stopped. Admins, `also` and `sharedIf` never fire; requests without `setUser` are not checked.
 
 ## What it covers
 
@@ -62,7 +132,22 @@ In block mode the request gets `403 {"error":"blocked_by_wiqa","kind":...,"refer
 
 What counts as user input: query and form fields, JSON at any depth (also JSON or base64 sent inside a value), path segments, cookies, `User-Agent`, `Referer` and custom `X-*` headers, multipart fields and file names. Values are kept whole: padding a request with thousands of values or a very long value does not hide a payload, and a request too large or too deep to inspect whole (over 8 MB of text, 256 levels, or a fetch-handler body over `maxBody`) is reported as `oversized-input` and refused in block mode. A body parsed after wiqa ran (wiqa mounted before `express.json()`, or multer on a route) is still read when a query, command, file or connection is made. Redirects followed by `fetch` are checked hop by hop.
 
-Not covered: Prisma (its own query engine), `jose` (ESM-only exports cannot be hooked), DEBUG-style settings (Node has no single flag; leaked stack traces are caught instead), uploads streamed with `request.file()` in Fastify, and the request body in the plain `http` adapter.
+Not covered: Prisma (its own query engine), `jose` (ESM-only exports cannot be hooked), DEBUG-style settings (Node has no single flag; leaked stack traces are caught instead), uploads streamed with `request.file()` in Fastify, the request body in the plain `http` adapter, and general rate limiting (requests per minute): wiqa bans repeat attackers (`banAfter`) and locks password guessing (`loginLimit`), but it does not count ordinary traffic; use your proxy or `express-rate-limit` for that.
+
+## بالعربي
+
+وِقاء لـ Node بتشتغل جوه تطبيقك: بتشوف الأمر اللي الكود هيبعته للداتابيز أو للسيرفر بالظبط، وبتوقف الهجمة قبل ما تتنفذ، وبتكتب في اللوج اللي حصل بالعربي ومعاه الحل.
+
+```js
+const wiqa = require('wiqa');                 // أول سطر في التطبيق
+app.use(express.json());
+app.use(wiqa.express({ mode: 'monitor' }));   // راقب الأول، ولما تطمن خليها 'block'
+```
+
+- **كل الإعدادات** في جدول «All options» فوق: الرسالة اللي المستخدم بيشوفها (`blockMessage`)، الحظر المؤقت (`banAfter` و`banMinutes`)، تخمين الباسوردات (`loginLimit` و`loginMinutes`)، إخفاء صفحات الأخطاء (`hideErrors`)، المواقع المسموح التحويل لها (`redirectHosts`)، والحقول الحساسة (`massAssignment`).
+- **لو ورا Cloudflare أو nginx** لازم تحدد `clientIpHeader`، وإلا كل الطلبات هتبان جاية من نفس العنوان.
+- **المستخدم المحظور** بياخد 403 ومعاها رقم مرجع، والتفاصيل في اللوج عندك بس.
+- **مش بتعمل** حد لعدد الطلبات العادي في الدقيقة (rate limit): ده شغل الـ proxy أو `express-rate-limit`.
 
 ## Tests
 
