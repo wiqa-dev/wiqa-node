@@ -1,6 +1,6 @@
 {
   "name": "wiqa",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "In-app protection for Node (Express, Fastify, Koa, Hono, NestJS, Next.js): SQL, NoSQL and command injection, path traversal, SSRF, IDOR, brute force, malicious uploads, CSRF and more. Rust engine compiled to WebAssembly.",
   "main": "index.js",
   "types": "index.d.ts",

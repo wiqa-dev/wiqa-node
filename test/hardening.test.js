@@ -61,6 +61,13 @@ test('a value longer than any old cap is still checked whole', async () => {
   });
 });
 
+test('a statement padded past the engine\'s old 200k limit is still judged', async () => {
+  await serve(appWith(), async (url) => {
+    assert.equal((await post(`${url}/search`, { name: `${'a'.repeat(250_000)}${ATTACK}` })).status, 403);
+    assert.deepEqual(await (await post(`${url}/search`, { name: 'a'.repeat(250_000) })).json(), []);
+  });
+});
+
 test('a request too deep to inspect is refused, an ordinary nested one passes', async () => {
   await serve(appWith(), async (url) => {
     let deep = ATTACK;
