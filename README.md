@@ -78,6 +78,19 @@ app.use(wiqa.express({
 
 A banned address gets `403` with `error: "banned_by_wiqa"` and a `Retry-After` header. In monitor mode nobody is banned; the log says `would-ban`, so you can pick a threshold safely. Behind a proxy every request seems to come from the proxy, so **set `clientIpHeader`**, or one attacker could get everyone banned; wiqa warns if it sees a proxy without it, and never bans loopback addresses. Bans live in memory per process.
 
+### Behind nginx or Cloudflare: which header
+
+Wiqa needs the visitor's real address for bans, login limits and the report. Pick the header from what sits in front of your app:
+
+| In front of the app | `clientIpHeader` | Also do |
+|---|---|---|
+| Nothing (Node faces the internet) | leave it unset | |
+| nginx with `proxy_set_header X-Real-IP $remote_addr;` | `'x-real-ip'` | |
+| nginx with only `X-Forwarded-For` | `'x-forwarded-for'` | `trustedProxies: 1` (one proxy of yours) |
+| Cloudflare (orange cloud), then nginx | `'cf-connecting-ip'` | let the server answer only Cloudflare's addresses ([list](https://www.cloudflare.com/ips/)), or anyone can skip Cloudflare, send a fake `CF-Connecting-IP`, dodge bans and get someone else banned |
+
+A header your own proxy does not overwrite can be faked by the visitor, so name only one your proxy sets.
+
 ### Login brute force, error pages and settings
 
 ```js
@@ -90,10 +103,13 @@ app.use(wiqa.express({ mode: 'block', loginLimit: 5, loginMinutes: 15 }));
 
 ### Monthly report in Arabic
 
-`eventsFile: '/var/log/wiqa/events.jsonl'` writes the same format as wiqa-python, so the same report tool makes the page:
+`eventsFile: '/var/log/wiqa/events.jsonl'` writes one line per event (time, kind, path, address, blocked or not; never what was typed). The folder must exist and be writable by the app's user.
+
+At the end of the month, the report tool turns that file into one Arabic page for the site owner. It ships with the Python package and reads the Node file as is, so install it once anywhere (your server or your own machine), with no Python app needed:
 
 ```bash
-python -m wiqa.report /var/log/wiqa/events.jsonl --month 2026-12 --site "متجر الريحان" -o report.html
+python3 -m venv ~/wiqa-tools && ~/wiqa-tools/bin/pip install wiqa
+~/wiqa-tools/bin/python -m wiqa.report /var/log/wiqa/events.jsonl --month 2026-12 --site "متجر الريحان" -o report.html
 ```
 
 ### Stop users opening each other's records (IDOR, opt-in)
