@@ -105,12 +105,15 @@ app.use(wiqa.express({ mode: 'block', loginLimit: 5, loginMinutes: 15 }));
 
 `eventsFile: '/var/log/wiqa/events.jsonl'` writes one line per event (time, kind, path, address, blocked or not; never what was typed). The folder must exist and be writable by the app's user.
 
-At the end of the month, the report tool turns that file into one Arabic page for the site owner. It ships with the Python package and reads the Node file as is, so install it once anywhere (your server or your own machine), with no Python app needed:
+At the end of the month, one command turns that file into one Arabic page for the site owner, from the app's folder (where wiqa is installed):
 
 ```bash
-python3 -m venv ~/wiqa-tools && ~/wiqa-tools/bin/pip install wiqa
-~/wiqa-tools/bin/python -m wiqa.report /var/log/wiqa/events.jsonl --month 2026-12 --site "متجر الريحان" -o report.html
+npx wiqa report /var/log/wiqa/events.jsonl --month 2026-12 --site "متجر الريحان" -o report.html
 ```
+
+- `--month` defaults to this month, `--site` is the name shown at the top, `-o` the page to write.
+- The page holds counts, kinds, attacked paths, days, bans and code weaknesses to fix; nothing the attacker typed, because the file never had it. Open it, print it to PDF, send it.
+- It is the same page `python -m wiqa.report` makes from the same file, so a team with apps in both languages gets one format.
 
 ### Stop users opening each other's records (IDOR, opt-in)
 
@@ -163,10 +166,11 @@ app.use(wiqa.express({ mode: 'monitor' }));   // راقب الأول، ولما 
 - **كل الإعدادات** في جدول «All options» فوق: الرسالة اللي المستخدم بيشوفها (`blockMessage`)، الحظر المؤقت (`banAfter` و`banMinutes`)، تخمين الباسوردات (`loginLimit` و`loginMinutes`)، إخفاء صفحات الأخطاء (`hideErrors`)، المواقع المسموح التحويل لها (`redirectHosts`)، والحقول الحساسة (`massAssignment`).
 - **لو ورا Cloudflare أو nginx** لازم تحدد `clientIpHeader`، وإلا كل الطلبات هتبان جاية من نفس العنوان.
 - **المستخدم المحظور** بياخد 403 ومعاها رقم مرجع، والتفاصيل في اللوج عندك بس.
+- **التقرير الشهري بالعربي**: شغّل `eventsFile: '/var/log/wiqa/events.jsonl'`، وآخر الشهر اكتب `npx wiqa report /var/log/wiqa/events.jsonl --month 2026-12 --site "اسم موقعك" -o report.html` من فولدر التطبيق. هتطلعلك صفحة واحدة تبعتها لصاحب الموقع.
 - **مش بتعمل** حد لعدد الطلبات العادي في الدقيقة (rate limit): ده شغل الـ proxy أو `express-rate-limit`.
 
 ## Tests
 
-`npm test` runs 301 tests: the same attack and harmless cases as wiqa-python's `test_evasion.py`, `test_idor.py`, `test_response_checks.py`, `test_unsafe.py` and `test_v09.py`; the same apps on Express, Fastify, Koa, Hono, NestJS, a fetch handler and plain http; the real `pg`, `mysql2`, `mongodb`, `multer`, `jsonwebtoken` and `http` stacks; and `hardening.test.js`, one test per bypass found in the red-team review before the first release; and `flows.test.js`, the open-redirect bypass list from the OWASP testing guide and CWE-601, mass assignment through SQL and MongoDB, and second-order injection through a stored name, each with a legitimate twin that must pass.
+`npm test` runs 306 tests: the same attack and harmless cases as wiqa-python's `test_evasion.py`, `test_idor.py`, `test_response_checks.py`, `test_unsafe.py` and `test_v09.py`; the same apps on Express, Fastify, Koa, Hono, NestJS, a fetch handler and plain http; the real `pg`, `mysql2`, `mongodb`, `multer`, `jsonwebtoken` and `http` stacks; and `hardening.test.js`, one test per bypass found in the red-team review before the first release; and `flows.test.js`, the open-redirect bypass list from the OWASP testing guide and CWE-601, mass assignment through SQL and MongoDB, and second-order injection through a stored name, each with a legitimate twin that must pass; and `report.test.js`, the monthly report and `npx wiqa report`.
 
 Rebuild the engine: in `../wiqa-engine`, `cargo build --release --target wasm32-unknown-unknown` and copy `target/wasm32-unknown-unknown/release/wiqa_engine.wasm` to `wasm/`.
