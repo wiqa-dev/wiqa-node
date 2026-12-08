@@ -1,0 +1,44 @@
+name: publish
+
+# Runs when a GitHub Release is published: tests, then publishes to npm with npm Trusted Publishing (OIDC).
+# No npm token is stored anywhere, and npm adds a provenance statement linking the package to this run.
+# One-time setup on npmjs.com: package "wiqa" > Settings > Trusted Publisher > GitHub Actions,
+# organization wiqa-dev, repository wiqa-node, workflow publish.yml.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm ci
+      - run: npm test
+
+  npm:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+      - name: Release tag matches package.json
+        run: test "v$(node -p "require('./package.json').version")" = "${{ github.event.release.tag_name }}"
+      - run: npm install -g npm@latest   # Trusted Publishing needs npm 11.5.1 or newer
+      - run: npm ci
+      - run: npm publish --access public
