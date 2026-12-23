@@ -174,3 +174,22 @@ app.use(wiqa.express({ mode: 'monitor' }));   // راقب الأول، ولما 
 `npm test` runs 306 tests: the same attack and harmless cases as wiqa-python's `test_evasion.py`, `test_idor.py`, `test_response_checks.py`, `test_unsafe.py` and `test_v09.py`; the same apps on Express, Fastify, Koa, Hono, NestJS, a fetch handler and plain http; the real `pg`, `mysql2`, `mongodb`, `multer`, `jsonwebtoken` and `http` stacks; and `hardening.test.js`, one test per bypass found in the red-team review before the first release; and `flows.test.js`, the open-redirect bypass list from the OWASP testing guide and CWE-601, mass assignment through SQL and MongoDB, and second-order injection through a stored name, each with a legitimate twin that must pass; and `report.test.js`, the monthly report and `npx wiqa report`.
 
 Rebuild the engine: in `../wiqa-engine`, `cargo build --release --target wasm32-unknown-unknown` and copy `target/wasm32-unknown-unknown/release/wiqa_engine.wasm` to `wasm/`.
+
+## License
+
+[FSL-1.1-ALv2](LICENSE) (Functional Source License). In short, and the license text is what counts:
+
+- **You can** use Wiqa for free in your own apps, commercial ones included, and set it up in your clients' apps.
+- **You can** read, change and share the code.
+- **You cannot** offer it, or a modified copy, as a commercial product or service that competes with Wiqa.
+- Each version also becomes available under Apache-2.0 two years after its release.
+
+Versions up to 0.2.0 were released under Apache-2.0 and stay under it.
+
+<div dir="rtl">
+
+### الرخصة بالعربي
+
+مجانية على مواقعك ومواقع عملائك، حتى لو بتكسب منها. الممنوع إن حد ياخد وِقاء أو نسخة معدلة منها ويبيعها كمنتج منافس. وكل نسخة بتبقى متاحة كمان برخصة Apache-2.0 بعد سنتين من نزولها.
+
+</div>
