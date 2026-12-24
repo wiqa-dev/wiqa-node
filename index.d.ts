@@ -18,7 +18,9 @@ export interface Options {
   clientIpHeader?: string;
   trustedProxies?: number;
   eventsFile?: string;
-  maxBody?: number;
+  /** Bans are written here: they survive a restart and hold in every process that uses the same file. */
+  bansFile?: string;
+  maxBody?: number;   // bytes of request body wiqa reads itself (http and fetch adapters)
   loginLimit?: number;
   loginMinutes?: number;
   hideErrors?: boolean;
@@ -27,13 +29,18 @@ export interface Options {
   trustedOrigins?: string[];
   redirectHosts?: string[];
   massAssignment?: 'off' | 'log' | 'block';
+  /** Internal services users may name, exactly: ['10.0.0.5:9100']. A URL to one is still judged. */
+  internalHosts?: string[];
+  /** Body fields that hold HTML on purpose, by path: {'/admin/posts': ['content']}. Skips the XSS check only. */
+  htmlFields?: Record<string, string[]>;
 }
 
 export interface Upload {
   field: string;
   filename: string;
   contentType: string;
-  head: Buffer; // the first 64 KB of the content
+  head?: Buffer; // the content
+  path?: string; // or where it is on disk
 }
 
 export class WiqaBlocked extends Error {
@@ -59,7 +66,9 @@ export function regexRisk(value: string): boolean;
 export function xssRisk(value: string): boolean;
 export function patchCollectionClass(cls: Function): boolean;
 export function setUser(userId: unknown, options?: { also?: unknown[]; admin?: boolean }): void;
-export function ownedBy(target: string | Function, field?: string, options?: { sharedIf?: (record: any) => boolean; monitor?: boolean }): void;
+export function ownedBy(target: string | Function, field?: string, options?: { sharedIf?: (record: any) => boolean; monitor?: boolean; /** target is a SQL table queried by hand */ sql?: boolean }): void;
+/** Wrap a PrismaClient once: user-sent filter operators and ownedBy('Model') rules are then checked. */
+export function prisma<T>(client: T): T;
 export function clearOwnershipRules(): void;
 export function checkUpload(upload: Upload): Finding | null;
 export const MODES: Mode[];

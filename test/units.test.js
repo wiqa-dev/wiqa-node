@@ -117,3 +117,25 @@ test('exec imported before wiqa is still guarded (ChildProcess#spawn)', () => {
   const out = execFileSync(process.execPath, ['-e', script], { encoding: 'utf8' }).trim();
   assert.equal(out, 'WiqaBlocked command-injection');
 });
+
+test('bans in a file hold in another process and after a restart; a damaged file is survived', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { BansFile } = require('../lib/ban');
+  const file = path.join(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'wiqa-')), 'bans');
+  const list = (at = file) => new BanList(2, 15, undefined, new BansFile(at, { error() {} }));
+  const [first, second] = [list(), list()];
+  assert.equal(second.remaining('203.0.113.7'), 0);
+  first.strike('203.0.113.7');
+  assert.equal(first.strike('203.0.113.7'), true);
+  second.file.next = 0; // a second later
+  for (const other of [second, list()]) assert.ok(other.remaining('203.0.113.7') > 890);
+  const until = Math.round(Date.now() / 1000) + 600;
+  fs.writeFileSync(file, `nonsense\n\n${until} not-an-ip\n1 203.0.113.1\n${until} 127.0.0.1\n${until}.0 203.0.113.2\n${until} 203.0.113.3`);
+  const damaged = list();
+  assert.deepEqual([1, 2, 3].map((n) => damaged.remaining(`203.0.113.${n}`) > 0), [false, true, false]);
+  const missing = list(path.join(file, 'no', 'such'));
+  missing.strike('203.0.113.9');
+  assert.equal(missing.strike('203.0.113.9'), true);
+  assert.ok(missing.remaining('203.0.113.9') > 0);
+});

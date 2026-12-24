@@ -84,7 +84,7 @@ const starters = {
     return wrap(server);
   },
 
-  async http(options) { // plain Node http; body is not read by wiqa here
+  async http(options) { // plain Node http
     const handler = wiqa.http(async (req, res) => {
       let value;
       try { value = await app.handle(req.method, req.url.split('?')[0], queryOf(req.url), {}); } catch (error) {
