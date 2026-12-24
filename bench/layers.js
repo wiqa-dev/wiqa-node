@@ -9,6 +9,15 @@ function serve(folder, layer) {
   const http = require('node:http');
   const load = (name) => require(path.join(folder, name));
   const express = require('express');
+  // all-x: everything but x, to see what x costs
+  if (layer.startsWith('all-')) {
+    const body = load('lib/adapters/body'); const shared = load('lib/adapters/shared'); const context = load('lib/context'); const { Engine } = load('lib/core');
+    if (layer === 'all-keep') body.keepContext = () => {};
+    if (layer === 'all-guard') shared.guardResponse = () => {};
+    if (layer === 'all-run') context.run = (_, fn) => fn();
+    if (layer === 'all-lazily') context.lazily = () => new context.RequestInputs('/');
+    if (layer === 'all-begin') Engine.prototype.begin = () => ({ inputs: new context.RequestInputs('/'), finish() {}, path: '/' });
+  }
   const app = express();
   if (layer !== 'bare') load('.').installGuards();
   const context = load('lib/context');
@@ -19,7 +28,7 @@ function serve(folder, layer) {
   if (layer === 'storage') app.use((req, res, next) => context.run(context.collect({}), next));
   if (layer === 'begin') app.use((req, res, next) => { engine.begin(facts(req)); next(); });
   if (layer === 'response') app.use((req, res, next) => { shared.guardResponse(res, engine, { inputs: null, path: '/', ref: 'x' }); next(); });
-  if (layer === 'all') app.use(load('.').express({ mode: 'monitor', logger: { warn() {}, error() {} } }));
+  if (layer.startsWith('all')) app.use(load('.').express({ mode: 'monitor', logger: { warn() {}, error() {} } }));
   app.use((req, res) => res.json({ ok: 1 }));
   const server = http.createServer(app).listen(0, '127.0.0.1', () => process.send({ port: server.address().port }));
   let before;
