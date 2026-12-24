@@ -44,6 +44,11 @@ async function judge(ask, mark = '?') {
   assert.equal(await ali({ id: 2 }, `SELECT total FROM orders WHERE id = ${mark}`, 2), 'idor');
   assert.equal(await ali({ id: 2 }, `UPDATE orders SET total = 0 WHERE id = ${mark}`, 2), 'idor');
   assert.equal(await ali({ id: 2 }, `DELETE FROM orders WHERE id = ${mark}`, 2), 'idor');
+  for (const [where, his, own] of [[`id = ${mark} OR total = 999`, 2, 1], [`CAST(id AS CHAR(20)) = ${mark}`, '2', '1'], [`id BETWEEN 1 AND ${mark}`, 2, 1],
+    [`id = CAST(${mark} AS ${mark === '$1' ? 'INTEGER' : 'SIGNED'})`, '2', '1']]) {
+    assert.equal(await ali({ id: 2 }, `DELETE FROM orders WHERE ${where}`, his), 'idor', where);
+    assert.equal((await ali({ id: 1 }, `SELECT total FROM orders WHERE ${where}`, own))[0].total, 10, where);
+  }
   assert.equal(await total(), 60);
   assert.equal((await ali({ id: 1 }, `SELECT total FROM orders WHERE id = ${mark}`, 1))[0].total, 10);
   await ali({ id: 3 }, `UPDATE orders SET total = 31 WHERE id = ${mark}`, 3);

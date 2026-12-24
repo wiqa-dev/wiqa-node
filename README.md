@@ -14,14 +14,11 @@ It flags user input only when it reaches a dangerous call **in a dangerous shape
 
 The checks run in the Wiqa engine, written in Rust and compiled to WebAssembly (`wasm/wiqa_engine.wasm`, ~300 KB, no native build). This package hooks the calls and the frameworks.
 
-### New in 0.4
+### New in 0.5
 
-- Someone else's record is caught when it comes back through a `JOIN`, a `WITH` or a subquery too, and when one statement holds several owned tables.
-- XML external entities (`libxmljs2`, `libxmljs`).
-- `mysql2` events and streams wait for the owner check; Prisma 6 on MongoDB is tested on a real server.
-- Fewer ordinary requests refused: checked lists of numbers or columns in SQL (`?ids=1,2,3`, `?sort=price,name`), typed JSON (`{"$oid": ...}`), OData (`?$top=10`), and a sentence that quotes a local URL.
-- A very long text inside an `INSERT` or `UPDATE` no longer slows the check down, and a privileged field such as `role` is seen behind a function or a cast.
-- You are told when an option's name is misspelled, or when `ownedBy` is set and `setUser` is never called.
+- `paths`: one path can be watched only (`'monitor'`), or spared one check, while the rest of the app stays in `block`.
+- Someone else's record is caught when the statement names it through `OR`, `BETWEEN` or a `CAST` too.
+- SQL is read by the rules of the server it goes to: a backslash inside `"..."` on MySQL, `E'...'` and `#>>` on PostgreSQL. Text could hide behind these before.
 
 **Updating:** `npm install wiqa` keeps an older 0.x version that package.json already names. Use `npm install wiqa@latest`, then restart the app. Your code stays as it is. All changes: [releases](https://github.com/wiqa-dev/wiqa-node/releases).
 
@@ -79,8 +76,28 @@ A name that is not in this table does nothing, and the log says so. Every adapte
 | `massAssignment` | `'log'` | privileged fields saved straight from the request: `'off'`, `'log'` or `'block'` |
 | `internalHosts` | `[]` | internal services users may name, exactly: `['10.0.0.5:9100']`. Passes only when the user sent the address alone; a URL to it is still judged |
 | `htmlFields` | `{}` | body fields that hold HTML on purpose, by path (`*` is one part of it): `{ '/admin/posts/*': ['content', 'blocks.html'] }`. Skips the XSS check only, so clean the HTML before showing it |
+| `paths` | `{}` | what is only logged on one path (`*` is one part of it): `{ '/webhooks/github': 'monitor', '/admin/posts/*': ['xss'] }`. See [Exceptions for one path](#exceptions-for-one-path) |
 | `peer` | none | `wiqa.fetch` only: `(request, ...rest) => address`, the visitor's address when your platform gives it outside the headers |
 | `eventsFile` | none | a JSON-lines file of events for the monthly report (times, kinds, paths and addresses; never what was typed) |
+
+### Exceptions for one path
+
+```js
+app.use(wiqa.express({
+  mode: 'block',
+  paths: {
+    '/webhooks/github': 'monitor',   // nothing is refused here, everything is still logged
+    '/admin/posts/*': ['xss'],       // the XSS check only logs here, every other check still refuses
+  },
+}));
+```
+
+- The path has to be written exactly as declared; one final `/` is ignored and `*` stands for exactly one part. `//`, `%2F`, `..` or upper case do not get the exception.
+- Nothing is excepted by default, and a mistake in a path or in the name of a check stops the app at start.
+- Attacks on a path set to `'monitor'`, and findings of a check that is turned off, ban nobody. A path set to `'monitor'` also answers banned addresses.
+- The names are the kinds you see in the log: `sql-injection`, `xss`, `nosql-operator`, `path-traversal`, `ssrf`, `idor`, `cross-site-request`, `malicious-upload`...
+
+Keep the exception as small as you can: name the check before you turn a whole path to `'monitor'`.
 
 ### What a blocked user sees
 
@@ -199,9 +216,10 @@ What counts as user input: query and form fields, JSON at any depth (also JSON o
 Not covered:
 
 - Prisma on MongoDB, or with its own query engine (Prisma 6 and older without a driver adapter), when the client is not wrapped with `wiqa.prisma(client)`: there is no driver under it to watch.
-- Ownership of records that only decide which other rows are returned (`WHERE order_id IN (SELECT id FROM orders WHERE id = ?)`), and of those an aggregate reaches after its first `$match`. A condition on another joined table that rows have to meet (`JOIN members m ON m.order_id = o.id AND m.user_id = ?`) counts as the app's own check when its column has the owner's name. Only a condition every row has to meet, written with `=`, `IN` or `= ANY`, names a record: `OR`, `BETWEEN`, `LIKE` and a `CAST` around the id are not read, so filter by the owner there.
+- Ownership of records that only decide which other rows are returned (`WHERE order_id IN (SELECT id FROM orders WHERE id = ?)`), and of those an aggregate reaches after its first `$match`. A condition on another joined table that rows have to meet (`JOIN members m ON m.order_id = o.id AND m.user_id = ?`) counts as the app's own check when its column has the owner's name. A record is named by `=`, `IN`, `= ANY` or `BETWEEN` (its two ends), also in an arm of an `OR` and with a `CAST` around the id. `LIKE`, `<`, `>` and anything worked out from the id (`id + 0`) are not read, so filter by the owner there.
 - A text without spaces that is a regular expression with a nested quantifier (`(a+)+`) is refused in block mode wherever it is sent, a comment on a programming forum included. Inside a sentence it passes.
 - The user's text that is only an internal address (`127.0.0.1`), while the same request makes the app call a service on that address: the call is refused, unless you list the service in `internalHosts`. A sentence that quotes a full URL on another port (`it fails at http://127.0.0.1:3000/x`) passes.
+- A listener on one `EventEmitter` that all requests share: Node runs it in the context of the code that emits, so what it does is not tied to the request that listened. A job that a request starts and that goes on after the answer is still judged with what that request sent.
 - `jose` when the app is bundled into one file.
 - An upload whose text needs the file's meaning to be judged (a macro inside an Office file, a crafted font): Wiqa is not an antivirus.
 - DEBUG-style settings (Node has no single flag; leaked stack traces are caught instead).
@@ -227,7 +245,7 @@ app.use(wiqa.express({ mode: 'monitor' }));   // راقب الأول، ولما 
 
 ## Tests
 
-`npm test` runs 516 tests. On top of them, before each release:
+`npm test` runs 526 tests. On top of them, before each release:
 
 - the real `pg`, `mysql2` and `mongodb` drivers against real PostgreSQL, MySQL and MongoDB servers, and real Prisma 6 with its own engine on MongoDB and SQLite;
 - the oldest and the newest supported version of the main frameworks and drivers, in off, monitor and block mode (`node test/versions/run.js`);

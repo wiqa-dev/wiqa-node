@@ -33,6 +33,8 @@ export interface Options {
   internalHosts?: string[];
   /** Body fields that hold HTML on purpose, by path: {'/admin/posts': ['content']}. Skips the XSS check only. */
   htmlFields?: Record<string, string[]>;
+  /** Paths where Wiqa only logs: everything ('monitor') or the named checks. '*' is one part of the path. */
+  paths?: Record<string, 'monitor' | string[]>;
 }
 
 export interface Upload {
