@@ -154,3 +154,12 @@ test('a short request that nests too deep is refused at the door, wherever it hi
   }
   assert.ok(context.lazily({ headers: { cookie: `session=${'eyJhbGciOi.'.repeat(40)}` } })._facts, 'a long token alone is left unread');
 });
+
+test('a first read that fails leaves the request unread, never empty', () => {
+  const inputs = context.lazily({ queryPairs: [['q', 'hello']], query: { q: 'hello' } });
+  const pairs = inputs._facts.queryPairs;
+  inputs._facts.queryPairs = { [Symbol.iterator]() { throw new RangeError('no stack left'); } };
+  assert.throws(() => inputs.strings, RangeError);
+  inputs._facts.queryPairs = pairs;
+  assert.ok(inputs.strings.includes('hello'));
+});
