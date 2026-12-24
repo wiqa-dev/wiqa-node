@@ -4,12 +4,13 @@
 const http = require('node:http');
 const { PROBES, SAFE, connections, send, chains } = require('./probes.cjs');
 
-async function drive({ wrap, h, mods, onlyServers }) {
+async function drive({ wrap, h, mods, onlyServers, only }) {
   const lines = [];
   const warnings = [];
   process.on('warning', (w) => warnings.push(w.code || w.name));
   const ctx = { ...connections(), dir: process.env.WIQA_DIR, port: 0 };
-  const names = Object.keys(PROBES).filter((name) => !PROBES[name].servers || onlyServers);
+  const names = Object.keys(PROBES).filter((name) => (!PROBES[name].servers || onlyServers) && (!PROBES[name].needs || mods[PROBES[name].needs])
+    && (!only || only.includes(name)));
   const handler = async (req, res) => {
     const url = new URL(req.url, 'http://x');
     if (url.pathname === '/ok') { res.end('ok'); return; }

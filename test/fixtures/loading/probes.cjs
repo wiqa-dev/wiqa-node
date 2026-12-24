@@ -18,6 +18,7 @@ const FIELDS = {
   pugRender: (m) => m.pug.render, lodashTemplate: (m) => m.lodash.template,
   jwtSign: (m) => m.jsonwebtoken.sign, jwtVerify: (m) => m.jsonwebtoken.verify, jose: (m) => m.jose,
   PgPool: (m) => m.pg.Pool, PgClient: (m) => m.pg.Client, mysqlPool: (m) => m.mysql2.createPool,
+  BetterSqlite: (m) => m['better-sqlite3'], yaml: (m) => m['js-yaml'],
   mysqlPromisePool: (m) => m.mysql2promise.createPool, MongoClient: (m) => m.mongodb.MongoClient, multer: (m) => m.multer,
 };
 
@@ -36,8 +37,13 @@ const MODULES = {
   handlebars: 'handlebars', nunjucks: 'nunjucks', pug: 'pug', lodash: 'lodash', jsonwebtoken: 'jsonwebtoken', jose: 'jose',
   pg: 'pg', mysql2: 'mysql2', mysql2promise: 'mysql2/promise', mongodb: 'mongodb', multer: 'multer',
 };
-const loadAll = (req) => Object.fromEntries(Object.entries(MODULES)
-  .map(([name, id]) => [name, req(id)]));
+// not dev dependencies: the version matrix (test/versions) installs them; without them their probes are left out
+const OPTIONAL = { 'better-sqlite3': 'better-sqlite3', 'js-yaml': 'js-yaml' };
+const tryLoad = (req, id) => { try { return req(id); } catch { return undefined; } };
+const loadAll = (req) => ({
+  ...Object.fromEntries(Object.entries(MODULES).map(([name, id]) => [name, req(id)])),
+  ...Object.fromEntries(Object.entries(OPTIONAL).map(([name, id]) => [name, tryLoad(req, id)]).filter(([, found]) => found)),
+});
 
 const wait = (start) => new Promise((resolve, reject) => { start((error, answer) => (error ? reject(error) : resolve(answer))); });
 const plain = (rows) => JSON.parse(JSON.stringify(rows));
@@ -110,6 +116,19 @@ const PROBES = {
       const rows = [];
       ctx.my(h).query(sqlOf(v)).on('error', reject).on('result', (row) => rows.push(plain(row))).on('end', () => resolve(rows));
     }),
+  },
+  'better-sqlite3': {
+    needs: 'better-sqlite3', attack: "x' OR '1'='1",
+    act: (h, v) => {
+      const db = new h.BetterSqlite(':memory:');
+      db.exec("create table t (a); insert into t values ('alice'), ('bob')");
+      return plain(db.prepare(`select a from t where a = '${v}'`).all());
+    },
+  },
+  'js-yaml': {
+    // a document that builds a function: js-yaml 3 does it by default, 4 does not
+    needs: 'js-yaml', attack: "!!js/function 'function () { return 1; }'",
+    act: (h, v) => typeof h.yaml.load(v === SAFE ? 'a: 1' : v),
   },
   mongodb: {
     servers: true, attack: '{"$ne":null}',
