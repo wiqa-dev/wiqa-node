@@ -164,7 +164,7 @@ test('mass assignment: logged by default, never blocked', async () => {
   assert.ok(lines.some((l) => l.includes('mass-assignment') && l.includes('role')));
 });
 
-test('mass assignment: MongoDB $set: req.body and insertOne(req.body)', () => {
+test('mass assignment: MongoDB $set and insertOne reject request fields', async () => {
   class Collection {
     constructor() { this.collectionName = 'users'; }
     updateOne() { return Promise.resolve({ acknowledged: true }); }
@@ -174,14 +174,14 @@ test('mass assignment: MongoDB $set: req.body and insertOne(req.body)', () => {
   const users = new Collection();
   const inputs = (body) => Object.assign(new RequestInputs('/me'), { mode: 'block', massAssignment: 'block', massBody: body });
   const attack = { name: 'x', isAdmin: true, emailVerified: true };
-  assert.throws(() => run(inputs(attack), () => users.updateOne({ _id: 1 }, { $set: attack })), { name: 'WiqaBlocked' });
-  assert.throws(() => run(inputs(attack), () => users.insertOne({ ...attack })), { name: 'WiqaBlocked' });
-  assert.throws(() => run(inputs({ profile: { role: 'admin' } }), () => users.updateOne({ _id: 1 }, { $set: { 'profile.role': 'admin' } })), { name: 'WiqaBlocked' });
-  run(inputs(attack), () => users.updateOne({ _id: 1 }, { $set: { name: attack.name } }));
-  run(inputs(attack), () => users.insertOne({ name: 'x', isAdmin: false }));
+  await assert.rejects(run(inputs(attack), () => users.updateOne({ _id: 1 }, { $set: attack })), { name: 'WiqaBlocked' });
+  await assert.rejects(run(inputs(attack), () => users.insertOne({ ...attack })), { name: 'WiqaBlocked' });
+  await assert.rejects(run(inputs({ profile: { role: 'admin' } }), () => users.updateOne({ _id: 1 }, { $set: { 'profile.role': 'admin' } })), { name: 'WiqaBlocked' });
+  await run(inputs(attack), () => users.updateOne({ _id: 1 }, { $set: { name: attack.name } }));
+  await run(inputs(attack), () => users.insertOne({ name: 'x', isAdmin: false }));
   const admin = inputs(attack);
   admin.admin = true;
-  run(admin, () => users.updateOne({ _id: 1 }, { $set: attack }));
+  await run(admin, () => users.updateOne({ _id: 1 }, { $set: attack }));
 });
 
 test('mass assignment: columns and values are read from both bound and literal statements (unit)', () => {

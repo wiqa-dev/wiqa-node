@@ -5,7 +5,7 @@ const { collect, run } = require('../lib/context');
 const { guardFetch } = require('../lib/guards/ssrf');
 
 for (const target of ['http://127.0.0.1:9100/done', 'http://127.0.0.1:9101/done', 'http://127.0.0.2:9100/done']) {
-  test(`release 6: declared redirect to ${target}`, async () => {
+  test(`declared redirect to ${target}`, async () => {
     let calls = 0;
     const fetch = guardFetch(async () => ++calls === 1 ? new Response(null, { status: 302, headers: { location: target } }) : new Response('ok'));
     const inputs = collect({ body: { host: '127.0.0.1:9100' } });
@@ -19,7 +19,7 @@ for (const target of ['http://127.0.0.1:9100/done', 'http://127.0.0.1:9101/done'
 }
 
 for (const location of ['http://example.com/done', 'http://127.0.0.1/done', 'http://[invalid']) {
-  test(`release fetch cleanup: redirected bodies are cancelled on ${location}`, async () => {
+  test(`redirected bodies are cancelled on ${location}`, async () => {
     let cancelled = 0;
     let calls = 0;
     const fetch = guardFetch(async () => ++calls === 1 ? new Response(new ReadableStream({ cancel() { cancelled++; } }), { status: 302, headers: { location } }) : new Response('ok'));

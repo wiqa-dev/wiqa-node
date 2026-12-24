@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { collect } = require('../lib/context');
 const { watchParts } = require('../lib/adapters/body');
 
-test('release 1: parts judge fresh fields without enumerating their history', async () => {
+test('parts judge fresh fields without enumerating their history', async () => {
   let walks = 0;
   const fields = new Proxy({}, { ownKeys(target) { walks++; return Reflect.ownKeys(target); } });
   const request = {
@@ -27,7 +27,7 @@ test('release 1: parts judge fresh fields without enumerating their history', as
   assert.deepEqual(inputs.lateBody().repeated, ['one', 'two']);
 });
 
-test('release 1: file-only reads judge every repeated field value', async () => {
+test('file-only reads judge every repeated field value', async () => {
   const inputs = collect({}); inputs.mode = 'block';
   const request = { isMultipart: () => true, file: async () => ({ fields: { q: [
     { type: 'field', fieldname: 'q', value: '<script>0</script>' },
@@ -37,7 +37,7 @@ test('release 1: file-only reads judge every repeated field value', async () => 
   await assert.rejects(request.file(), /xss/);
 });
 
-test('release 1: parsed JSON values in later parts join the request', async () => {
+test('parsed JSON values in later parts join the request', async () => {
   const inputs = collect({});
   const request = { isMultipart: () => true, async *parts() {
     yield { type: 'field', fieldname: 'a', value: 'first' };

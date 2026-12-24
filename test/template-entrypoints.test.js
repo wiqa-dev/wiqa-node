@@ -22,14 +22,14 @@ const cases = [
 ];
 
 for (const [name, source, compile] of cases) {
-  test(`release 8: ${name} judges source before compilation`, () => {
+  test(`${name} judges source before compilation`, () => {
     const inputs = collect({ body: { source } });
     inputs.mode = 'block';
     run(inputs, () => assert.throws(() => compile(source), (error) => error.finding?.kind === 'template-injection'));
     assert.equal(inputs.blocked.kind, 'template-injection');
   });
 
-  test(`release 8: ${name} preserves monitor results and ordinary values`, () => {
+  test(`${name} preserves monitor results and ordinary values`, () => {
     const expected = compile(source);
     const inputs = collect({ body: { source } });
     inputs.mode = 'monitor';
@@ -39,7 +39,7 @@ for (const [name, source, compile] of cases) {
   });
 }
 
-test('release 8: template constructors and factory methods retain their metadata', () => {
+test('template constructors and factory methods retain their metadata', () => {
   assert.equal(ejs.Template.name, 'Template');
   assert.equal(ejs.Template.length, 2);
   assert.equal(new ejs.Template('hello') instanceof ejs.Template, true);

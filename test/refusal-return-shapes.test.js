@@ -9,7 +9,7 @@ const { collect, run } = require('../lib/context');
 const mongo = require('../lib/guards/mongo');
 wiqa.installGuards();
 
-test('release 4: fs refusals use promises, callbacks and synchronous throws', async () => {
+test('fs refusals use promises, callbacks and synchronous throws', async () => {
   const path = '../../fix_missing.txt';
   const inputs = collect({ body: { path } }); inputs.mode = 'block';
   await run(inputs, async () => {
@@ -24,7 +24,7 @@ test('release 4: fs refusals use promises, callbacks and synchronous throws', as
   });
 });
 
-test('release 4: Mongo promise refusals reject without running the driver', async () => {
+test('Mongo promise refusals reject without running the driver', async () => {
   let calls = 0;
   class Collection {
     findOne() { calls++; return Promise.resolve(null); }
@@ -44,7 +44,7 @@ test('release 4: Mongo promise refusals reject without running the driver', asyn
   assert.equal(calls, 0);
 });
 
-test('release 4: custom promisified commands reject without a synchronous throw', async () => {
+test('custom promisified commands reject without a synchronous throw', async () => {
   const command = 'echo fix_ok & echo fix_noop';
   const inputs = collect({ body: { command: '& echo fix_noop' } }); inputs.mode = 'block';
   await run(inputs, async () => {
