@@ -140,3 +140,17 @@ test('prepared statement rows retain their preparation context', () => {
     assert.ok(inputs.stored.has("O'Brien"));
   } finally { db.close(); }
 });
+
+test('a short request that nests too deep is refused at the door, wherever it hides', () => {
+  const deep = '['.repeat(300) + '1' + ']'.repeat(300);
+  const places = {
+    query: { queryPairs: [['q', deep]] }, key: { queryPairs: [[deep, '1']] }, header: { headers: { 'x-filter': deep } },
+    cookie: { headers: { cookie: `a=1; f=${encodeURIComponent(deep)}` } },
+    base64: { headers: { 'x-filter': Buffer.from(deep).toString('base64') } }, path: { path: `/${encodeURIComponent(deep)}` },
+  };
+  for (const [place, facts] of Object.entries(places)) {
+    assert.equal(context.collect(facts).overflow, 'too-deep', place);
+    assert.equal(context.lazily(facts).overflow, 'too-deep', place);
+  }
+  assert.ok(context.lazily({ headers: { cookie: `session=${'eyJhbGciOi.'.repeat(40)}` } })._facts, 'a long token alone is left unread');
+});
