@@ -125,6 +125,26 @@ test('what a connection is sent behind a waiting statement keeps its order; pool
   assert.deepEqual(await order(true, false), ['begin', 'select', 'commit', 'delete', 'delete']);
 });
 
+test('a queued driver throw reaches its callback and releases the connection', async () => {
+  const connection = {};
+  const inputs = collect({ body: { id: 2 } }); inputs.mode = 'block';
+  const gate = {};
+  const throwing = () => { throw new Error('driver stopped'); };
+  await run(inputs, async () => {
+    wiqa.setUser('ali');
+    const firstArgs = ['delete from orders where id = $1', [2], () => {}];
+    const ask = (_sql, _values, callback) => { gate.done = callback; };
+    runAfter(plan(inputs, firstArgs[0], firstArgs[1], 'postgresql'), connection, firstArgs, () => {}, ask);
+    const secondArgs = ['select 1', [], (error) => { gate.error = error; }];
+    runAfter(null, connection, secondArgs, throwing);
+    gate.done(null, { rows: [] });
+    await new Promise((resolve) => setImmediate(resolve));
+  });
+  assert.match(gate.error.message, /driver stopped/);
+  const { isWaiting } = require('../lib/sql-owner');
+  assert.equal(isWaiting(connection), false);
+});
+
 test('when the owner cannot be read the statement does not run in block mode, and the rule stays on', async () => {
   const lost = new Error('Connection terminated unexpectedly');
   const work = (mode) => {

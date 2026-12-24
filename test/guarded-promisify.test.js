@@ -5,7 +5,7 @@ const util = require('node:util');
 const { collect, run } = require('../lib/context');
 const { patch } = require('../lib/guards/load');
 
-test('release 3: patch preserves descriptors, name, length and guarded custom promisify', async () => {
+test('patch preserves descriptors, name, length and guarded custom promisify', async () => {
   const symbol = Symbol('own');
   let calls = 0;
   function work(text, options, callback) { calls++; callback(null, text); }
@@ -27,7 +27,7 @@ test('release 3: patch preserves descriptors, name, length and guarded custom pr
   assert.equal(calls, 1);
 });
 
-test('release 3: Node exec and fs keep their promisified result shapes', async () => {
+test('Node exec and fs keep their promisified result shapes', async () => {
   const cp = require('node:child_process');
   const fs = require('node:fs');
   const original = { exec: cp.exec, execFile: cp.execFile, readFile: fs.readFile };

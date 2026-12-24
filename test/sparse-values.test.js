@@ -22,14 +22,14 @@ function sparse(value) {
   });
 }
 
-test('release 2: sparse documents and stored rows visit occupied places', () => {
+test('sparse documents and stored rows visit occupied places', () => {
   const inputs = Object.assign(collect({ body: { role: 'reader' } }), { mode: 'block', massBody: { role: 'reader' } });
   assert.equal(mass.checkDocument(inputs, sparse({ role: 'reader' }), 'write').kind, 'mass-assignment');
   stored.absorb(inputs, sparse({ name: "O'Brien" }));
   assert.ok(inputs.stored.has("O'Brien"));
 });
 
-test('release 2: sparse ID filters and Prisma groups retain their values', () => {
+test('sparse ID filters and Prisma groups retain their values', () => {
   const inputs = collect({ body: { ids: [7] } });
   inputs.mode = 'block';
   idor.ownedBy('fix_sparse', 'owner');
@@ -42,7 +42,7 @@ test('release 2: sparse ID filters and Prisma groups retain their values', () =>
   assert.deepEqual(prisma.toFilter({ AND: sparse({ id: 7 }) }), { $and: [{ id: 7 }] });
 });
 
-test('release 2: sparse bulk writes and Prisma createMany do not walk holes', async () => {
+test('sparse bulk writes and Prisma createMany do not walk holes', async () => {
   class Collection { bulkWrite() { return Promise.resolve('saved'); } }
   mongo.patchCollectionClass(Collection);
   const inputs = Object.assign(collect({}), { mode: 'block', massBody: { role: 'reader' } });
@@ -53,7 +53,7 @@ test('release 2: sparse bulk writes and Prisma createMany do not walk holes', as
   });
 });
 
-test('release 2: operator and mass equality never serialize array holes', () => {
+test('operator and mass equality never serialize array holes', () => {
   const sent = { $in: sparse('reader') };
   const inputs = collect({ body: sent });
   inputs.mode = 'block';
