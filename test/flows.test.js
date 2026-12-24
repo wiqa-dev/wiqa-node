@@ -11,6 +11,7 @@ const { DatabaseSync } = require('node:sqlite');
 const wiqa = require('..');
 const redirect = require('../lib/redirect');
 const mass = require('../lib/mass');
+const { columnValues } = require('../lib/sql-write');
 const { RequestInputs, run } = require('../lib/context');
 const command = require('../lib/guards/command');
 const mongo = require('../lib/guards/mongo');
@@ -185,10 +186,10 @@ test('mass assignment: MongoDB $set and insertOne reject request fields', async 
 });
 
 test('mass assignment: columns and values are read from both bound and literal statements (unit)', () => {
-  assert.deepEqual(mass.columnValues('INSERT INTO "users" ("id","name","role") VALUES (DEFAULT,$1,$2) RETURNING *', ['ali', 'admin']),
+  assert.deepEqual(columnValues('INSERT INTO "users" ("id","name","role") VALUES (DEFAULT,$1,$2) RETURNING *', ['ali', 'admin']),
     [['id', 'DEFAULT'], ['name', 'ali'], ['role', 'admin']]);
-  assert.deepEqual(mass.columnValues("UPDATE `users` SET `name`=?,`is_admin`=? WHERE `id` = ?", ['x', 1, 5]), [['name', 'x'], ['is_admin', 1]]);
-  assert.deepEqual(mass.columnValues("insert into u (name, role) values ('O''Brien, Jr', 'user')"), [['name', "O'Brien, Jr"], ['role', 'user']]);
+  assert.deepEqual(columnValues("UPDATE `users` SET `name`=?,`is_admin`=? WHERE `id` = ?", ['x', 1, 5]), [['name', 'x'], ['is_admin', 1]]);
+  assert.deepEqual(columnValues("insert into u (name, role) values ('O''Brien, Jr', 'user')"), [['name', "O'Brien, Jr"], ['role', 'user']]);
 });
 
 // ---------------------------------------------------------------- second-order injection
