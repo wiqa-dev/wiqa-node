@@ -95,3 +95,32 @@ test('drivers that answer later: the statement waits for the owner, by callback 
   assert.deepEqual((await ask(1)).rows, ['done']);
   assert.deepEqual((await new Promise((resolve) => { ask(1, (_e, result) => resolve(result)); })).rows, ['done']);
 });
+
+test('what a connection is sent behind a waiting statement keeps its order; pools do not wait', async () => {
+  const order = async (pool, callbacks) => {
+    const sent = [];
+    const connection = {};
+    const driver = (text, values, callback) => {
+      if (!text.includes('wiqa owner')) sent.push(text);
+      const result = { rows: text.includes('wiqa owner') ? values.map((v) => ({ wiqa_owner: v === 2 ? 'sara' : 'ali' })) : [] };
+      if (callback) { setImmediate(callback, null, result); return undefined; }
+      return new Promise((resolve) => { setImmediate(resolve, result); });
+    };
+    const inputs = collect({ body: { ids: [1, 2, 3] } });
+    inputs.mode = 'block';
+    await run(inputs, () => {
+      wiqa.setUser('ali');
+      const send = (sql, values = []) => {
+        const go = (args) => runAfter(plan(inputs, sql, values, 'postgresql'), connection, args, driver, driver, pool);
+        return callbacks ? new Promise((resolve) => { go([sql, values, resolve]); }) : go([sql, values]).catch(() => {});
+      };
+      return Promise.all([send('begin'), send('delete from orders where id = $1', [1]), send('select 1'),
+        send('update orders set total = 0 where id = $1', [2]), send('delete from orders where id = $1', [3]), send('commit')]);
+    });
+    return sent.map((text) => text.split(' ')[0]);
+  };
+  const inOrder = ['begin', 'delete', 'select', 'delete', 'commit'];
+  assert.deepEqual(await order(false, false), inOrder);
+  assert.deepEqual(await order(false, true), inOrder);
+  assert.deepEqual(await order(true, false), ['begin', 'select', 'commit', 'delete', 'delete']);
+});
