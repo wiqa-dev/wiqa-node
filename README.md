@@ -27,6 +27,7 @@ app.use(wiqa.express({ mode: 'monitor' }));   // watch first, then 'block'
 | Plain `http` | `http.createServer(wiqa.http(handler, opts))` (the body is checked and then handed to the handler; in block mode a JSON, form or plain text body over `maxBody` is refused, so raise it if you take big JSON) |
 
 - `monitor`: nothing changes for your users. Each finding is logged (`logger.warn`) with the reason in Arabic and English and how to fix it.
+- `monitor` also means a mistake of Wiqa's own never reaches your app: the check that failed is skipped and a warning names it. In `block` that request fails instead, so an attack cannot get through by breaking a check.
 - `block`: the dangerous call is stopped before it runs and the request gets `403`, even when your code catches the error and tries to answer 200 or 500.
 
 ### All options
@@ -49,7 +50,7 @@ Every adapter takes the same options: `wiqa.express(opts)`, `wiqa.fastify(opts)`
 | `loginLimit` | `0` (off) | failed sign-ins on one account from one address before that login path answers 429 |
 | `loginMinutes` | `15` | how long a login lock lasts |
 | `hideErrors` | `true` | in block mode, a 5xx page that shows a stack trace or a database error is replaced by a plain 500 with a reference |
-| `maxBody` | `1000000`, `8000000` for plain http | fetch handlers, Hono and plain http: a JSON, form or plain text body over this size is refused as `oversized-input`; any other type (a big CSV or XML import) goes on, with a line in the log that it was not read |
+| `maxBody` | `1000000`, `8000000` for plain http | fetch handlers, Hono and plain http: a JSON, form or plain text body over this size is refused as `oversized-input`; a body of another type that starts like one JSON document is refused too; anything else (a big CSV, XML or NDJSON import) goes on, with a line in the log that it was not read |
 | `maxUpload` | `20000000` | fetch handlers: a multipart body up to this size is judged before your handler runs, a bigger one piece by piece while the handler reads it. On the other frameworks uploads of any size are judged piece by piece, each piece before your parser gets it |
 | `crossSite` | `'log'` | requests the browser marks as coming from another site with your cookies (CSRF): `'off'`, `'log'` or `'block'` |
 | `trustedOrigins` | `[]` | sites allowed to post back through the browser, such as a payment page: `['https://accept.paymob.com']` |
@@ -200,7 +201,7 @@ app.use(wiqa.express({ mode: 'monitor' }));   // راقب الأول، ولما 
 
 ## Tests
 
-`npm test` runs 384 tests: the same attack and harmless cases as wiqa-python's `test_evasion.py`, `test_idor.py`, `test_response_checks.py`, `test_unsafe.py` and `test_v09.py`; the same apps on Express, Fastify, Koa, Hono, NestJS, a fetch handler and plain http; the real `pg`, `mysql2`, `mongodb`, `multer`, `jsonwebtoken` and `http` stacks; and `hardening.test.js`, one test per bypass found in the red-team review before the first release; and `flows.test.js`, the open-redirect bypass list from the OWASP testing guide and CWE-601, mass assignment through SQL and MongoDB, and second-order injection through a stored name, each with a legitimate twin that must pass; `parity.test.js` and `prisma.test.js`, the request bodies, uploads, ids and ownership cases below the first versions' reach; and `report.test.js`, the monthly report and `npx wiqa report`.
+`npm test` runs 388 tests: the same attack and harmless cases as wiqa-python's `test_evasion.py`, `test_idor.py`, `test_response_checks.py`, `test_unsafe.py` and `test_v09.py`; the same apps on Express, Fastify, Koa, Hono, NestJS, a fetch handler and plain http; the real `pg`, `mysql2`, `mongodb`, `multer`, `jsonwebtoken` and `http` stacks; and `hardening.test.js`, one test per bypass found in the red-team review before the first release; and `flows.test.js`, the open-redirect bypass list from the OWASP testing guide and CWE-601, mass assignment through SQL and MongoDB, and second-order injection through a stored name, each with a legitimate twin that must pass; `parity.test.js` and `prisma.test.js`, the request bodies, uploads, ids and ownership cases below the first versions' reach; and `report.test.js`, the monthly report and `npx wiqa report`.
 
 Rebuild the engine: in `../wiqa-engine`, `cargo build --release --target wasm32-unknown-unknown` and copy `target/wasm32-unknown-unknown/release/wiqa_engine.wasm` to `wasm/`.
 

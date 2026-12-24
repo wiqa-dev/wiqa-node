@@ -39,3 +39,31 @@ test('plain http: a big CSV import goes on whole, a big JSON body is refused', a
     if (status === 200) assert.equal(size, body.length);
   }
 });
+
+test('a big JSON body under another name is refused on every way in, NDJSON is not', async () => {
+  const json = `{"pad":"${'x'.repeat(9_000_000)}","q":"<script>alert(1)</script>"}`;
+  const bodies = [[json, 403], [`  \n\uFEFF ${json}`.replace('\uFEFF ', ''), 403], [`${' '.repeat(100_000)}${json}`, 403],
+    ['{"a":1}\n'.repeat(1_200_000), 200], [`<a>${'x'.repeat(9_000_000)}</a>`, 200]];
+  const handler = wiqa.fetch(async (request) => new Response(String((await request.text()).length)), { mode: 'block', logger: quiet, maxBody: 8_000_000 });
+  for (const [body, status] of bodies) {
+    for (const chunked of [false, true]) {
+      const seen = [];
+      const server = http.createServer(wiqa.http((req, res) => {
+        let size = 0;
+        req.on('data', (piece) => { size += piece.length; }).on('end', () => { seen.push(size); res.end('ok'); });
+      }, { mode: 'block', logger: quiet }));
+      const stream = () => new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(body)); c.close(); } });
+      await new Promise((resolve) => { server.listen(0, resolve); });
+      const init = { method: 'POST', headers: { 'content-type': 'application/xml' }, ...(chunked ? { body: stream(), duplex: 'half' } : { body }) };
+      const response = await fetch(`http://127.0.0.1:${server.address().port}/`, init);
+      server.closeAllConnections();
+      server.close();
+      assert.equal(response.status, status, `${body.slice(0, 12)} chunked=${chunked}`);
+      assert.deepEqual(seen, status === 200 ? [Buffer.byteLength(body)] : []);
+    }
+    const headers = { 'content-type': 'application/xml', 'content-length': String(Buffer.byteLength(body)) };
+    const answer = await handler(new Request('http://app.test/', { method: 'POST', headers, body }));
+    assert.equal(answer.status, status, `fetch ${body.slice(0, 12)}`);
+    if (status === 200) assert.equal(await answer.text(), String(body.length));
+  }
+});
