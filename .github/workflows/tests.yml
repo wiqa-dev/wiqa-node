@@ -54,7 +54,7 @@ jobs:
       - run: node --test test/databases.test.js
       # the real libxmljs2 (native; npm does not run install scripts by itself)
       - run: npm install --no-save libxmljs2
-      - run: cd node_modules/libxmljs2 && npx --no-install node-pre-gyp install --fallback-to-build
+      - run: cd node_modules/libxmljs2 && (npx --no-install prebuild-install || npx node-gyp rebuild)
       - run: node -e "require('libxmljs2')" && node --test test/xml.test.js
 
   # the package as npm will give it, and the test suites of the libraries Wiqa hooks, run with Wiqa on
