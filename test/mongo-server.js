@@ -59,6 +59,16 @@ async function mongoServer(collections, port = 0) {
       const batch = left.splice(0, body.batchSize || 101);
       return { ok: 1, cursor: { id: BSON.Long.fromNumber(left.length ? Number(body.getMore) : 0), ns: `${body.$db}.${body.collection}`, nextBatch: batch } };
     }
+    if (name === 'aggregate') {
+      commands.push(['aggregate', body.aggregate]);
+      const found = body.pipeline.reduce((list, stage) => {
+        if (stage.$match) return list.filter((d) => matches(d, stage.$match));
+        if (stage.$group) return [{ _id: null, n: list.length }];
+        if (stage.$limit) return list.slice(0, stage.$limit);
+        throw new Error(`test server: unsupported stage ${JSON.stringify(stage)}`);
+      }, docs);
+      return { ok: 1, cursor: { id: BSON.Long.fromNumber(0), ns: `${body.$db}.${body.aggregate}`, firstBatch: found } };
+    }
     if (name === 'delete' || name === 'update') {
       commands.push([name, body[name]]);
       let n = 0;

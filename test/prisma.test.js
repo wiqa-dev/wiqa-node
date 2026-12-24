@@ -24,8 +24,10 @@ function client(log = []) {
     order: base,
     $extends({ query }) {
       const wrapped = Object.fromEntries(Object.entries(base).map(([operation, fn]) => [operation,
-        (args) => query.$allModels.$allOperations({ model: 'Order', operation, args, query: fn })]));
-      return { ...self, order: wrapped };
+        (args) => query.$allOperations({ model: 'Order', operation, args, query: fn })]));
+      const raw = Object.fromEntries(['$queryRawUnsafe', '$runCommandRaw'].map((operation) => [operation,
+        (...args) => query.$allOperations({ operation, args: operation === '$runCommandRaw' ? args[0] : args, query: async () => [] })]));
+      return { ...self, ...raw, order: wrapped };
     },
   };
   return self;
@@ -78,6 +80,16 @@ test('own records, lists and app-scoped queries pass', async () => {
   await asAli(mine, () => order.findMany({ where: { OR: [{ ownerId: 'ali' }, { item: 'gift' }] } }));
   assert.equal((await asAli({ path: '/orders' }, () => order.findMany())).length, 2);
   assert.deepEqual(log, ['update']);
+});
+
+test('without a driver adapter, raw statements are judged in the client', async () => {
+  const prisma = wiqa.prisma(client());
+  const q = "x' OR 1=1 --";
+  await assert.rejects(asAli({ body: { q } }, () => prisma.$queryRawUnsafe(`select * from t where a = '${q}'`)), refused('sql-injection'));
+  assert.deepEqual(await asAli({ body: { q } }, () => prisma.$queryRawUnsafe('select * from t where a = $1', q)), []);
+  const body = { name: { $ne: null } };
+  await assert.rejects(asAli({ body }, () => prisma.$runCommandRaw({ find: 'users', filter: { name: body.name } })), refused('nosql-injection'));
+  assert.deepEqual(await asAli({ body: { name: 'ali' } }, () => prisma.$runCommandRaw({ find: 'users', filter: { name: { $ne: null } } })), []);
 });
 
 test('outside a request nothing changes, and a wrong argument is refused', async () => {

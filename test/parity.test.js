@@ -227,6 +227,28 @@ test('IDOR on MongoDB: every way of reading or writing many records', { timeout:
       assert.equal((await as({ ids: [1001, 1002] }, (c) => read(c.find({ _id: { $in: [1001, 1002] } })))).length, 2);
     });
   }
+  await t.test('aggregate: judged by the records it starts from, whatever it makes of them', async () => {
+    for (const [name, read] of Object.entries({ ...reads, hasNext: (c) => c.hasNext() })) {
+      const count = (ids) => as({ ids }, (c) => read(c.aggregate([{ $match: { _id: { $in: ids } } }, { $limit: 9 }, { $group: { _id: null } }])));
+      assert.equal(await count([1001, 2002]), 'idor', name);
+      if (name !== 'hasNext') assert.deepEqual(await count([1001, 1002]), [{ _id: null, n: 2 }], name);
+    }
+    const scoped = [{ $match: { _id: 2001 } }, { $match: { ownerId: 'ali' } }];
+    assert.deepEqual(await as({ id: 2001 }, (c) => c.aggregate(scoped).toArray()), []);
+    assert.equal((await as({ q: 'x' }, (c) => c.aggregate([{ $match: { customerId: 7 } }]).toArray())).length, 6);
+  });
+  await t.test('bulkWrite: every operation is judged before any runs', async () => {
+    const own = { updateOne: { filter: { _id: 1001 }, update: { $set: { note: 'a' } } } };
+    for (const his of [{ updateOne: { filter: { _id: 2001 }, update: { $set: { note: 'b' } } } }, { deleteOne: { filter: { _id: 2001 } } },
+      { deleteMany: { filter: { _id: { $in: [1001, 2001] } } } }, { replaceOne: { filter: { _id: 2001 }, replacement: { total: 0 } } }]) {
+      server.commands.length = 0;
+      assert.equal(await as({ ids: [1001, 2001] }, (c) => c.bulkWrite([own, his])), 'idor');
+      assert.ok(server.commands.every(([name]) => name === 'find'), 'nothing was written');
+    }
+    assert.equal((await as({ ids: [1001] }, (c) => c.bulkWrite([own]))).matchedCount, 1);
+    const sent = { $ne: null };
+    assert.equal(await as({ token: sent }, (c) => c.bulkWrite([{ deleteOne: { filter: { token: sent } } }])), 'nosql-injection');
+  });
   await t.test('hiding the owner field with a projection does not hide the finding', async () => {
     const projection = { total: 1 };
     assert.equal(await as({ id: 2001 }, (c) => c.findOne({ _id: 2001 }, { projection })), 'idor');
