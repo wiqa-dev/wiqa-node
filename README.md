@@ -1,8 +1,28 @@
 # Wiqa for Node (وِقاء)
 
-In-app protection for Node web apps. It flags user input only when it reaches a dangerous call **in a dangerous shape**: user text that changes a SQL statement or a shell command, a path that leaves its folder, a host the user chose that resolves inside your network, a MongoDB operator the user sent that reached the query, a record id that opens someone else's data, an upload that is not what it claims to be. Ordinary text, Arabic included, passes.
+[![tests](https://github.com/wiqa-dev/wiqa-node/actions/workflows/tests.yml/badge.svg)](https://github.com/wiqa-dev/wiqa-node/actions/workflows/tests.yml)
+[![npm](https://img.shields.io/npm/v/wiqa.svg)](https://www.npmjs.com/package/wiqa)
+[![License: FSL-1.1-ALv2](https://img.shields.io/badge/license-FSL--1.1--ALv2-blue.svg)](LICENSE)
 
-The checks run in the Wiqa engine, written in Rust and compiled to WebAssembly (`wasm/wiqa_engine.wasm`, ~230 KB, no native build). This package hooks the calls and the frameworks.
+```bash
+npm install wiqa
+```
+
+In-app protection for Node web apps (Node 20 or newer): Express, Fastify, Koa, Hono, NestJS, Next.js and plain `http`. Free, no dependencies, and nothing leaves your server. Website: [wiqa.shift-agency.net](https://wiqa.shift-agency.net) · Python: [wiqa-python](https://github.com/wiqa-dev/wiqa-python) · [العربي ↓](#بالعربي)
+
+It flags user input only when it reaches a dangerous call **in a dangerous shape**: user text that changes a SQL statement or a shell command, a path that leaves its folder, a host the user chose that resolves inside your network, a MongoDB operator where a value belongs, a record id that opens someone else's data, an upload that is not what it claims to be. Ordinary text, Arabic included, passes.
+
+The checks run in the Wiqa engine, written in Rust and compiled to WebAssembly (`wasm/wiqa_engine.wasm`, ~270 KB, no native build). This package hooks the calls and the frameworks.
+
+### New in 0.4
+
+- Someone else's record is caught when it comes back through a `JOIN`, a `WITH` or a subquery too, and when one statement holds several owned tables.
+- XML external entities (`libxmljs2`, `libxmljs`).
+- `mysql2` events and streams wait for the owner check; Prisma 6 on MongoDB is tested on a real server.
+- Fewer ordinary requests refused: checked lists of numbers or columns in SQL (`?ids=1,2,3`, `?sort=price,name`), typed JSON (`{"$oid": ...}`), OData (`?$top=10`), and a sentence that quotes a local URL.
+- You are told when an option's name is misspelled, or when `ownedBy` is set and `setUser` is never called.
+
+**Updating:** `npm install wiqa` keeps an older 0.x version that package.json already names. Use `npm install wiqa@latest`, then restart the app. Your code stays as it is. All changes: [releases](https://github.com/wiqa-dev/wiqa-node/releases).
 
 ## Use
 
@@ -32,7 +52,7 @@ app.use(wiqa.express({ mode: 'monitor' }));   // watch first, then 'block'
 
 ### All options
 
-Every adapter takes the same options: `wiqa.express(opts)`, `wiqa.fastify(opts)`, `wiqa.koa(opts)`, `wiqa.hono(opts)`, `wiqa.fetch(handler, opts)`, `wiqa.http(handler, opts)`, `wiqa.nestModule(opts)`.
+A name that is not in this table does nothing, and the log says so. Every adapter takes the same options: `wiqa.express(opts)`, `wiqa.fastify(opts)`, `wiqa.koa(opts)`, `wiqa.hono(opts)`, `wiqa.fetch(handler, opts)`, `wiqa.http(handler, opts)`, `wiqa.nestModule(opts)`.
 
 | Option | Default | What it does |
 |---|---|---|
@@ -58,6 +78,7 @@ Every adapter takes the same options: `wiqa.express(opts)`, `wiqa.fastify(opts)`
 | `massAssignment` | `'log'` | privileged fields saved straight from the request: `'off'`, `'log'` or `'block'` |
 | `internalHosts` | `[]` | internal services users may name, exactly: `['10.0.0.5:9100']`. Passes only when the user sent the address alone; a URL to it is still judged |
 | `htmlFields` | `{}` | body fields that hold HTML on purpose, by path (`*` is one part of it): `{ '/admin/posts/*': ['content', 'blocks.html'] }`. Skips the XSS check only, so clean the HTML before showing it |
+| `peer` | none | `wiqa.fetch` only: `(request, ...rest) => address`, the visitor's address when your platform gives it outside the headers |
 | `eventsFile` | none | a JSON-lines file of events for the monthly report (times, kinds, paths and addresses; never what was typed) |
 
 ### What a blocked user sees
@@ -101,7 +122,7 @@ A header your own proxy does not overwrite can be faked by the visitor, so name 
 app.use(wiqa.express({ mode: 'block', loginLimit: 5, loginMinutes: 15 }));
 ```
 
-- `loginLimit`: a request with a password-like field (`password`, `passphrase`, `otp`, `pin`, also nested or in GraphQL `variables`) answered 400/401/403 is one failed sign-in. After `loginLimit` failures on one account from one address, that login path answers `429` for that address for `loginMinutes`. A success on the same account clears its count; 4 × `loginLimit` failures across any accounts lock the address too. Requests without a password field (an expired token answered 401) never count.
+- `loginLimit`: a request with a password-like field (`password`, `passphrase`, `otp`, `pin`, also nested or in GraphQL `variables`) answered 400/401/403 is one failed sign-in. After `loginLimit` failures on one account from one address, that login path answers `429` for that address for `loginMinutes`. A success on the same account clears its count; 4 × `loginLimit` failures across any accounts lock the address too. Requests without a password field (an expired token answered 401) never count. A sign-in from the server itself (`127.0.0.1`) is never locked, so try it from another address.
 - `hideErrors`: in block mode a 5xx body with a Node stack trace or a database error (Sequelize, TypeORM, Prisma, MongoDB, pg, mysql, sqlite) is replaced by `{"detail": "حصل خطأ في السيرفر. / Something went wrong on our side.", "reference": ...}`; the original is logged.
 - Settings, warned once per process: session cookies without `HttpOnly` (or `Secure` over HTTPS), CORS that sends credentials to `*` or `null`.
 
@@ -143,7 +164,7 @@ wiqa.ownedBy('Order', 'ownerId');
 wiqa.ownedBy('orders', 'owner_id', { sql: true });
 ```
 
-Before a `SELECT`, `UPDATE` or `DELETE` on that one table that names records by an id from the request, Wiqa reads their owner column with one extra query on the same connection. In block mode, if that query fails (a timeout, a lost connection), your statement does not run and your code gets the database's error. When the column does not exist the rule is switched off, with a warning. A new rule can start with `{ sql: true, monitor: true }`, which only logs.
+Before a `SELECT`, `UPDATE` or `DELETE` that names that table's records by an id from the request, Wiqa reads their owner column with one extra query on the same connection. The record may come from a joined table, a `WITH` or a subquery. In block mode, if that query fails (a timeout, a lost connection), your statement does not run and your code gets the database's error. When the column does not exist the rule is switched off, with a warning. A new rule can start with `{ sql: true, monitor: true }`, which only logs.
 
 `wiqa.prisma` also refuses a filter operator the user sent as a value (`{"token": {"not": null}}` into `where: { token: req.body.token }`). Admins, `also` and `sharedIf` never fire; requests without `setUser` are not checked.
 
@@ -177,7 +198,9 @@ What counts as user input: query and form fields, JSON at any depth (also JSON o
 Not covered:
 
 - Prisma on MongoDB, or with its own query engine (Prisma 6 and older without a driver adapter), when the client is not wrapped with `wiqa.prisma(client)`: there is no driver under it to watch.
-- Ownership of records that only decide which other rows are returned (`WHERE order_id IN (SELECT id FROM orders WHERE id = ?)`), and of those an aggregate reaches after its first `$match`. A condition on another joined table that rows have to meet (`JOIN members m ON m.order_id = o.id AND m.user_id = ?`) counts as the app's own check when its column has the owner's name.
+- Ownership of records that only decide which other rows are returned (`WHERE order_id IN (SELECT id FROM orders WHERE id = ?)`), and of those an aggregate reaches after its first `$match`. A condition on another joined table that rows have to meet (`JOIN members m ON m.order_id = o.id AND m.user_id = ?`) counts as the app's own check when its column has the owner's name. Only a condition every row has to meet, written with `=`, `IN` or `= ANY`, names a record: `OR`, `BETWEEN`, `LIKE` and a `CAST` around the id are not read, so filter by the owner there.
+- A text without spaces that is a regular expression with a nested quantifier (`(a+)+`) is refused in block mode wherever it is sent, a comment on a programming forum included. Inside a sentence it passes.
+- The user's text that is only an internal address (`127.0.0.1`), while the same request makes the app call a service on that address: the call is refused, unless you list the service in `internalHosts`. A sentence that quotes a full URL on another port (`it fails at http://127.0.0.1:3000/x`) passes.
 - `jose` when the app is bundled into one file.
 - An upload whose text needs the file's meaning to be judged (a macro inside an Office file, a crafted font): Wiqa is not an antivirus.
 - DEBUG-style settings (Node has no single flag; leaked stack traces are caught instead).
@@ -197,11 +220,21 @@ app.use(wiqa.express({ mode: 'monitor' }));   // راقب الأول، ولما 
 - **لو ورا Cloudflare أو nginx** لازم تحدد `clientIpHeader`، وإلا كل الطلبات هتبان جاية من نفس العنوان.
 - **المستخدم المحظور** بياخد 403 ومعاها رقم مرجع، والتفاصيل في اللوج عندك بس.
 - **التقرير الشهري بالعربي**: شغّل `eventsFile: '/var/log/wiqa/events.jsonl'`، وآخر الشهر اكتب `npx wiqa report /var/log/wiqa/events.jsonl --month 2026-12 --site "اسم موقعك" -o report.html` من فولدر التطبيق. هتطلعلك صفحة واحدة تبعتها لصاحب الموقع.
+- **بيانات حد تاني** (IDOR): قولها مين المستخدم بـ `wiqa.setUser(user.id)` ومين صاحب السجل بـ `wiqa.ownedBy('orders', 'owner_id', { sql: true })`. وبتمسكها كمان لو الأوردر جه عن طريق JOIN أو subquery. من غير `setUser` الفحص ده مش بيشتغل.
+- **التحديث**: `npm install wiqa@latest` وبعدها restart. من غير `@latest` ممكن تفضل على النسخة القديمة. والكود بتاعك مش بيتغير فيه حاجة.
 - **مش بتعمل** حد لعدد الطلبات العادي في الدقيقة (rate limit): ده شغل الـ proxy أو `express-rate-limit`.
 
 ## Tests
 
-`npm test` runs 502 tests: the same attack and harmless cases as wiqa-python's `test_evasion.py`, `test_idor.py`, `test_response_checks.py`, `test_unsafe.py` and `test_v09.py`; the same apps on Express, Fastify, Koa, Hono, NestJS, a fetch handler and plain http; the real `pg`, `mysql2`, `mongodb`, `multer`, `jsonwebtoken` and `http` stacks; and `hardening.test.js`, one test per bypass found in the red-team review before the first release; and `flows.test.js`, the open-redirect bypass list from the OWASP testing guide and CWE-601, mass assignment through SQL and MongoDB, and second-order injection through a stored name, each with a legitimate twin that must pass; `parity.test.js` and `prisma.test.js`, the request bodies, uploads, ids and ownership cases below the first versions' reach; and `report.test.js`, the monthly report and `npx wiqa report`; `loading.test.js`, wiqa before and after the libraries (CommonJS and ES modules), installed twice and two copies in one process, each in a child process that must answer as without wiqa; and `isolation.test.js`, hundreds of requests at once through timers, callbacks, streams, events and connection pools, each judged by its own input only. `node test/versions/run.js` (not part of `npm test`) installs the oldest and the newest versions of each hooked library and runs one scenario per library in off, monitor and block mode.
+`npm test` runs 508 tests. On top of them, before each release:
+
+- the real `pg`, `mysql2` and `mongodb` drivers against real PostgreSQL, MySQL and MongoDB servers, and real Prisma 6 with its own engine on MongoDB and SQLite;
+- the oldest and the newest supported version of the main frameworks and drivers, in off, monitor and block mode (`node test/versions/run.js`);
+- the test suites of Express, multer and mysql2 themselves with Wiqa loaded (`test/upstream`), to catch any change in how they behave;
+- the published package installed in an empty project on a real MySQL server;
+- hundreds of requests at once, each judged by its own input only.
+
+A separate trial sends the same requests to one app with and without Wiqa: an attack counts as stopped only if it works without it, and an ordinary request counts as passed only if its answer is unchanged.
 
 Rebuild the engine: in `../wiqa-engine`, `cargo build --release --target wasm32-unknown-unknown` and copy `target/wasm32-unknown-unknown/release/wiqa_engine.wasm` to `wasm/`.
 
