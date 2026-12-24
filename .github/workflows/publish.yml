@@ -13,17 +13,7 @@ permissions:
 
 jobs:
   test:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-      - run: npm ci
-      - run: npm test
+    uses: ./.github/workflows/tests.yml
 
   npm:
     needs: test
@@ -42,3 +32,20 @@ jobs:
       - run: npm install -g npm@latest   # Trusted Publishing needs npm 11.5.1 or newer
       - run: npm ci
       - run: npm publish --access public
+
+  # what people get from npm now, on a real server
+  published:
+    needs: npm
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env: { MYSQL_ROOT_PASSWORD: wiqa, MYSQL_DATABASE: wiqa }
+        ports: ["3306:3306"]
+        options: --health-cmd "mysqladmin ping -h 127.0.0.1 -pwiqa" --health-interval 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: sh test/smoke/run.sh "wiqa@$(node -p "require('./package.json').version")"
