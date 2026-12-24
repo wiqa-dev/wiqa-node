@@ -8,6 +8,7 @@ const { explain } = require('./lib/messages');
 const detect = require('./lib/detect');
 const mongo = require('./lib/guards/mongo');
 const idor = require('./lib/idor');
+const { prisma } = require('./lib/prisma');
 const upload = require('./lib/upload');
 const { express, fastify, koa, http } = require('./lib/adapters/node');
 const { fetch, hono } = require('./lib/adapters/fetch');
@@ -35,6 +36,7 @@ module.exports = {
   express, fastify, koa, hono, fetch, http,
   nestModule,
   setUser: idor.setUser, ownedBy: idor.ownedBy, clearOwnershipRules: idor.clearRules,
+  prisma,
   checkUpload: upload.checkUpload,
   Engine, WiqaBlocked, MODES, installGuards, explain,
   scanQuery: detect.scanQuery, scanJson: detect.scanJson, scanForm: detect.scanForm,

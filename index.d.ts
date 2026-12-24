@@ -18,7 +18,7 @@ export interface Options {
   clientIpHeader?: string;
   trustedProxies?: number;
   eventsFile?: string;
-  maxBody?: number;
+  maxBody?: number;   // bytes of request body wiqa reads itself (http and fetch adapters)
   loginLimit?: number;
   loginMinutes?: number;
   hideErrors?: boolean;
@@ -60,6 +60,8 @@ export function xssRisk(value: string): boolean;
 export function patchCollectionClass(cls: Function): boolean;
 export function setUser(userId: unknown, options?: { also?: unknown[]; admin?: boolean }): void;
 export function ownedBy(target: string | Function, field?: string, options?: { sharedIf?: (record: any) => boolean; monitor?: boolean }): void;
+/** Wrap a PrismaClient once: user-sent filter operators and ownedBy('Model') rules are then checked. */
+export function prisma<T>(client: T): T;
 export function clearOwnershipRules(): void;
 export function checkUpload(upload: Upload): Finding | null;
 export const MODES: Mode[];
