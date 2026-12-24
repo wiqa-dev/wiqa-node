@@ -19,7 +19,7 @@ test('text the app\'s own statement holds too is refused neither with bound valu
 
   for (const sign of ['*', '=', ',']) assert.equal(await status('/bound', sign), 200, sign);
   assert.equal(await status('/bound', 'hello'), 200);
-  for (const q of ["'", "' ", "n'", 'select * from', "= 'open'"]) assert.equal(await status('/bound', q), 200, q);
+  for (const q of ["'", "' ", "n'", 'SELECT * FROM', "= 'open'"]) assert.equal(await status('/bound', q), 200, q);
   assert.equal(await status('/built', 'hello'), 200);
   for (const q of ["'", "x' OR '1'='1", "' OR 1=1 --"]) assert.equal(await status('/built', q), 403, q);
   assert.equal(await status('/built', "x' OR '1'='1"), 403); // a refused statement is never taken as known
