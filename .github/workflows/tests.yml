@@ -52,8 +52,9 @@ jobs:
       - run: npm ci
       - run: npm install --no-save sequelize pg-hstore knex mongoose
       - run: node --test test/databases.test.js
-      # the real libxmljs2 (native, so npm needs leave to run its install script)
-      - run: npm install --no-save --ignore-scripts=false --allow-scripts=libxmljs2 libxmljs2
+      # the real libxmljs2 (native; npm does not run install scripts by itself)
+      - run: npm install --no-save libxmljs2
+      - run: cd node_modules/libxmljs2 && npx --no-install node-pre-gyp install --fallback-to-build
       - run: node -e "require('libxmljs2')" && node --test test/xml.test.js
 
   # the package as npm will give it, and the test suites of the libraries Wiqa hooks, run with Wiqa on
