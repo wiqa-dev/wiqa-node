@@ -240,3 +240,24 @@ test('two tables with owners in one statement are both asked about', async () =>
     });
   }
 });
+
+test('ownedBy without setUser says so once, after enough requests', async () => {
+  const said = [];
+  const hear = (warning) => said.push(warning.message);
+  process.on('warning', hear);
+  const db = database();
+  const anonymous = () => run(collect({ body: { id: 2 } }), () => { db.prepare('select * from orders where id = ?').all(2); db.prepare('select 1').all(); });
+  for (let i = 0; i < 99; i += 1) anonymous();
+  await new Promise(setImmediate);
+  assert.equal(said.filter((m) => m.includes('setUser')).length, 0);
+  for (let i = 0; i < 20; i += 1) anonymous();
+  await new Promise(setImmediate);
+  assert.equal(said.filter((m) => m.includes('setUser')).length, 1);
+  wiqa.clearOwnershipRules();
+  wiqa.ownedBy('orders', 'owner_id', { sql: true });
+  asAli({}, () => 0);
+  for (let i = 0; i < 150; i += 1) anonymous();
+  await new Promise(setImmediate);
+  assert.equal(said.filter((m) => m.includes('setUser')).length, 1, 'an app that calls setUser is not told');
+  process.off('warning', hear);
+});
