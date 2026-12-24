@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
         node-version: ["22", "24"]
     steps:
       - uses: actions/checkout@v4
@@ -71,3 +71,30 @@ jobs:
       - run: npm pack
       - run: sh test/smoke/run.sh wiqa-*.tgz
       - run: node test/upstream/run.js
+
+  # the oldest and the newest version of each library Wiqa hooks
+  versions:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_USER: wiqa, POSTGRES_PASSWORD: wiqa, POSTGRES_DB: wiqa }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U wiqa" --health-interval 5s --health-retries 20
+      mysql:
+        image: mysql:8.4
+        env: { MYSQL_ROOT_PASSWORD: wiqa, MYSQL_DATABASE: wiqa }
+        ports: ["3306:3306"]
+        options: --health-cmd "mysqladmin ping -h 127.0.0.1 -pwiqa" --health-interval 5s --health-retries 30
+      mongo:
+        image: mongo:8
+        ports: ["27017:27017"]
+    env:
+      WIQA_DATABASES: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm ci
+      - run: node test/versions/run.js
