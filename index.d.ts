@@ -27,13 +27,18 @@ export interface Options {
   trustedOrigins?: string[];
   redirectHosts?: string[];
   massAssignment?: 'off' | 'log' | 'block';
+  /** Internal services users may name, exactly: ['10.0.0.5:9100']. A URL to one is still judged. */
+  internalHosts?: string[];
+  /** Body fields that hold HTML on purpose, by path: {'/admin/posts': ['content']}. Skips the XSS check only. */
+  htmlFields?: Record<string, string[]>;
 }
 
 export interface Upload {
   field: string;
   filename: string;
   contentType: string;
-  head: Buffer; // the first 64 KB of the content
+  head?: Buffer; // the content
+  path?: string; // or where it is on disk
 }
 
 export class WiqaBlocked extends Error {

@@ -54,6 +54,8 @@ Every adapter takes the same options: `wiqa.express(opts)`, `wiqa.fastify(opts)`
 | `trustedOrigins` | `[]` | sites allowed to post back through the browser, such as a payment page: `['https://accept.paymob.com']` |
 | `redirectHosts` | `[]` | outside sites the app may send visitors to: `['pay.example.com', '.partner.org']` (a leading dot allows subdomains) |
 | `massAssignment` | `'log'` | privileged fields saved straight from the request: `'off'`, `'log'` or `'block'` |
+| `internalHosts` | `[]` | internal services users may name, exactly: `['10.0.0.5:9100']`. Passes only when the user sent the address alone; a URL to it is still judged |
+| `htmlFields` | `{}` | body fields that hold HTML on purpose, by path (`*` is one part of it): `{ '/admin/posts/*': ['content', 'blocks.html'] }`. Skips the XSS check only, so clean the HTML before showing it |
 | `eventsFile` | none | a JSON-lines file of events for the monthly report (times, kinds, paths and addresses; never what was typed) |
 
 ### What a blocked user sees
