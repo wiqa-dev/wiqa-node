@@ -2,7 +2,7 @@
 
 In-app protection for Node web apps. It flags user input only when it reaches a dangerous call **in a dangerous shape**: user text that changes a SQL statement or a shell command, a path that leaves its folder, a host the user chose that resolves inside your network, a MongoDB operator the user sent that reached the query, a record id that opens someone else's data, an upload that is not what it claims to be. Ordinary text, Arabic included, passes.
 
-The checks run in the Wiqa engine, written in Rust and compiled to WebAssembly (`wasm/wiqa_engine.wasm`, ~100 KB, no native build). This package hooks the calls and the frameworks.
+The checks run in the Wiqa engine, written in Rust and compiled to WebAssembly (`wasm/wiqa_engine.wasm`, ~230 KB, no native build). This package hooks the calls and the frameworks.
 
 ## Use
 
@@ -151,13 +151,14 @@ Before a `SELECT`, `UPDATE` or `DELETE` on that one table that names records by 
 
 | Attack | Hooked at |
 |---|---|
-| SQL injection | `node:sqlite`, `better-sqlite3`, `sqlite3`, `pg`, `mysql2` (so also Knex, Sequelize, TypeORM, Drizzle, Kysely, and Prisma 7 with a driver adapter: tested on Prisma 7.10 with `adapter-pg`) |
-| NoSQL injection, `$where` JS injection, `$regex` ReDoS | the `mongodb` driver (also used by Mongoose); Prisma `where` operators with `wiqa.prisma(client)` |
+| SQL injection | `node:sqlite`, `better-sqlite3`, `sqlite3`, `pg`, `mysql2` (so also Knex, Sequelize, TypeORM, Drizzle, Kysely, and Prisma 7 with a driver adapter: tested on Prisma 7.10 with `adapter-pg`; Prisma 6 with its own engine through `wiqa.prisma(client)`: raw statements, tested on SQLite) |
+| NoSQL injection, `$where` JS injection, `$regex` ReDoS | the `mongodb` driver (also used by Mongoose); Prisma with `wiqa.prisma(client)`: `where` operators, `findRaw`, `aggregateRaw`, `$runCommandRaw` (tested on Prisma 6 with MongoDB) |
+| XML external entities | `libxmljs2` and `libxmljs` with `noent: true` (other parsers never open outside files) |
 | Command injection | `child_process` exec / spawn / execFile (+ sync), and `ChildProcess#spawn` |
 | Path traversal | `fs` callback, sync and promises APIs, including paths built with `path.join` |
 | SSRF | every TCP connection (`net.Socket#connect`: http, https, undici, drivers) and `fetch` |
 | NoSQL operators, ReDoS, XSS in the request | at the door, before the app runs |
-| IDOR (someone else's record, by id) | `mongodb` / Mongoose reads, lists by id, writes to one or many records, `bulkWrite`, and `aggregate` by its first `$match`; Sequelize `afterFind`; Prisma with `wiqa.prisma(client)`; SQL written by hand with `sql: true`; needs `ownedBy` + `setUser`. Walking your own ids never fires |
+| IDOR (someone else's record, by id) | `mongodb` / Mongoose reads, lists by id, writes to one or many records, `bulkWrite`, and `aggregate` by its first `$match`; Sequelize `afterFind`; Prisma with `wiqa.prisma(client)`; SQL written by hand with `sql: true`, also when the table is joined, in a `WITH` or in a subquery whose rows are returned; needs `ownedBy` + `setUser`. Walking your own ids never fires |
 | Login brute force | any request with a password-like field answered 400/401/403, per address + login path + account, plus a spray count per path; `loginLimit` |
 | Error-page leaks | 5xx bodies with a Node stack trace or a database error (Sequelize, TypeORM, Prisma, MongoDB, pg, mysql, sqlite); replaced by a plain 500 in block mode |
 | Risky settings (warned once) | session cookies without `HttpOnly`/`Secure`, CORS `*`/`null` with credentials |
@@ -175,10 +176,9 @@ What counts as user input: query and form fields, JSON at any depth (also JSON o
 
 Not covered:
 
-- Prisma on MongoDB, and Prisma versions that run queries in their own engine (no driver adapter).
-- Ownership of records reached only through a join, a subquery or an aggregate's later stages, and callback-less event-style calls of `mysql2` (`db.query(sql).on('result', ...)`).
+- Prisma on MongoDB, or with its own query engine (Prisma 6 and older without a driver adapter), when the client is not wrapped with `wiqa.prisma(client)`: there is no driver under it to watch.
+- Ownership of records that only decide which other rows are returned (`WHERE order_id IN (SELECT id FROM orders WHERE id = ?)`), and of those an aggregate reaches after its first `$match`. A condition on another joined table that rows have to meet (`JOIN members m ON m.order_id = o.id AND m.user_id = ?`) counts as the app's own check when its column has the owner's name.
 - `jose` when the app is bundled into one file.
-- XML external entities: there is no hook for `libxmljs`; keep its `noent` option off.
 - An upload whose text needs the file's meaning to be judged (a macro inside an Office file, a crafted font): Wiqa is not an antivirus.
 - DEBUG-style settings (Node has no single flag; leaked stack traces are caught instead).
 - General rate limiting (requests per minute): Wiqa bans repeat attackers (`banAfter`) and locks password guessing (`loginLimit`), but it does not count ordinary traffic; use your proxy or `express-rate-limit` for that.
@@ -201,7 +201,7 @@ app.use(wiqa.express({ mode: 'monitor' }));   // راقب الأول، ولما 
 
 ## Tests
 
-`npm test` runs 495 tests: the same attack and harmless cases as wiqa-python's `test_evasion.py`, `test_idor.py`, `test_response_checks.py`, `test_unsafe.py` and `test_v09.py`; the same apps on Express, Fastify, Koa, Hono, NestJS, a fetch handler and plain http; the real `pg`, `mysql2`, `mongodb`, `multer`, `jsonwebtoken` and `http` stacks; and `hardening.test.js`, one test per bypass found in the red-team review before the first release; and `flows.test.js`, the open-redirect bypass list from the OWASP testing guide and CWE-601, mass assignment through SQL and MongoDB, and second-order injection through a stored name, each with a legitimate twin that must pass; `parity.test.js` and `prisma.test.js`, the request bodies, uploads, ids and ownership cases below the first versions' reach; and `report.test.js`, the monthly report and `npx wiqa report`; `loading.test.js`, wiqa before and after the libraries (CommonJS and ES modules), installed twice and two copies in one process, each in a child process that must answer as without wiqa; and `isolation.test.js`, hundreds of requests at once through timers, callbacks, streams, events and connection pools, each judged by its own input only. `node test/versions/run.js` (not part of `npm test`) installs the oldest and the newest versions of each hooked library and runs one scenario per library in off, monitor and block mode.
+`npm test` runs 502 tests: the same attack and harmless cases as wiqa-python's `test_evasion.py`, `test_idor.py`, `test_response_checks.py`, `test_unsafe.py` and `test_v09.py`; the same apps on Express, Fastify, Koa, Hono, NestJS, a fetch handler and plain http; the real `pg`, `mysql2`, `mongodb`, `multer`, `jsonwebtoken` and `http` stacks; and `hardening.test.js`, one test per bypass found in the red-team review before the first release; and `flows.test.js`, the open-redirect bypass list from the OWASP testing guide and CWE-601, mass assignment through SQL and MongoDB, and second-order injection through a stored name, each with a legitimate twin that must pass; `parity.test.js` and `prisma.test.js`, the request bodies, uploads, ids and ownership cases below the first versions' reach; and `report.test.js`, the monthly report and `npx wiqa report`; `loading.test.js`, wiqa before and after the libraries (CommonJS and ES modules), installed twice and two copies in one process, each in a child process that must answer as without wiqa; and `isolation.test.js`, hundreds of requests at once through timers, callbacks, streams, events and connection pools, each judged by its own input only. `node test/versions/run.js` (not part of `npm test`) installs the oldest and the newest versions of each hooked library and runs one scenario per library in off, monitor and block mode.
 
 Rebuild the engine: in `../wiqa-engine`, `cargo build --release --target wasm32-unknown-unknown` and copy `target/wasm32-unknown-unknown/release/wiqa_engine.wasm` to `wasm/`.
 
