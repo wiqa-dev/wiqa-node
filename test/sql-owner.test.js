@@ -177,3 +177,66 @@ test('a schema in the rule, and a victim hidden in a very long list', () => {
     assert.throws(() => asked.judge(database().prepare(asked.text).all()), /idor/);
   });
 });
+
+test("someone else's record reached through a join, a WITH or a subquery", () => {
+  const db = database();
+  db.exec("create table items (id integer primary key, order_id int, name text); insert into items values (7, 2, 'pen'), (8, 1, 'ink')");
+  const all = (body, sql, ...params) => asAli(body, () => db.prepare(sql).all(...params));
+  for (const sql of [
+    'select i.name, o.total from items i join orders o on o.id = i.order_id where o.id = ?',
+    'select i.name, o.total from items i join orders o on o.id = i.order_id where i.order_id = ?',
+    'select * from items i left join orders o on o.id = i.order_id where i.order_id = ?',
+    'select * from (select * from orders where id = ?) x',
+    'with o as (select * from orders where id = ?) select * from o',
+    'select name, (select total from orders where id = ?) from items',
+  ]) {
+    assert.equal(all({ id: 2 }, sql, 2), 'idor', sql);
+    assert.ok(Array.isArray(all({ id: 1 }, sql, 1)), sql);
+  }
+  // the owner column of another table is no check of the order, where it leaves no order out
+  db.exec('create table favorites (order_id int, owner_id text)');
+  for (const sql of [
+    'select o.* from orders o left join favorites f on f.order_id = o.id and f.owner_id = ? where o.id = ?',
+    'select o.total, (select count(*) from favorites where owner_id = ?) n from orders o where o.id = ?',
+    'select order_id from favorites where owner_id = ? union all select total from orders where id = ?',
+  ]) {
+    assert.equal(all({ id: 2 }, sql, 'ali', 2), 'idor', sql);
+    assert.equal(all({ id: 1 }, sql, 'ali', 1).length, 1, sql);
+  }
+  // the app's own check, wherever it stands
+  assert.deepEqual(all({ id: 2 }, 'select * from items i join orders o on o.id = i.order_id and o.owner_id = ? where o.id = ?', 'ali', 2), []);
+  assert.deepEqual(all({ id: 2 }, 'select * from (select * from orders where id = ?) x where x.owner_id = ?', 2, 'ali'), []);
+  assert.equal(all({ id: 2 }, 'select 1 one where not exists (select 1 from orders where id = ?)', 2).length, 0);
+});
+
+test('two tables with owners in one statement are both asked about', async () => {
+  const db = database();
+  db.exec("create table bills (id integer primary key, order_id int, owner_id text); insert into bills values (5, 1, 'sara'), (6, 1, 'ali')");
+  wiqa.ownedBy('bills', 'owner_id', { sql: true });
+  const sql = 'select * from orders o join bills b on b.order_id = o.id where o.id = ? and b.id = ?';
+  const read = (order, bill) => asAli({ order_id: order, bill_id: bill }, () => db.prepare(sql).all(order, bill));
+  assert.equal(read(1, 5), 'idor');
+  assert.equal(read(2, 6), 'idor');
+  assert.equal(read(1, 6).length, 1);
+  // the same through a driver that answers later
+  const ask = (text, values, callback) => {
+    const rows = db.prepare(text).all(...values);
+    if (!callback) return Promise.resolve({ rows });
+    setImmediate(callback, null, rows);
+    return undefined;
+  };
+  for (const [order, bill, want] of [[1, 5, 'idor'], [2, 6, 'idor'], [1, 6, 1]]) {
+    const inputs = collect({ body: { order_id: order, bill_id: bill } });
+    inputs.mode = 'block';
+    await run(inputs, async () => {
+      wiqa.setUser('ali');
+      const values = [order, bill];
+      const promised = await runAfter(plan(inputs, sql, values, 'sqlite'), {}, [sql, values], ask).then((r) => r.rows.length, (e) => e.finding.kind);
+      assert.equal(promised, want);
+      inputs.judged.clear();
+      const called = await new Promise((resolve) => runAfter(plan(inputs, sql, values, 'sqlite'), {},
+        [sql, values, (error, rows) => resolve(error ? error.finding.kind : rows.length)], ask));
+      assert.equal(called, want);
+    });
+  }
+});

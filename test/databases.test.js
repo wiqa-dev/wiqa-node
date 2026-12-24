@@ -159,3 +159,36 @@ test('mongoose', { skip: without('mongoose') }, async () => {
   assert.equal((await asAli({ id: 1 }, () => Order.findById(1))).total, 10);
   await mongoose.disconnect();
 });
+
+test('mysql2 without a callback: events and streams wait for the owner too', { skip }, async () => {
+  const mysql = require('mysql2');
+  const pool = mysql.createPool({ ...MY, connectionLimit: 1 });
+  const conn = mysql.createConnection(MY);
+  const viaEvents = (db, method) => (sql, params) => new Promise((resolve, reject) => {
+    const rows = [];
+    const command = db[method](sql, params);
+    command.on('error', reject);
+    command.on('result', (row) => rows.push(row));
+    command.on('end', () => resolve(rows));
+  });
+  await judge(viaEvents(conn, 'query'));
+  await judge(viaEvents(conn, 'execute'));
+  await judge(viaEvents(pool, 'query')); // one connection: a refusal that did not give it back would hang here
+  await judge(async (sql, params) => {
+    if (!/^select/i.test(sql)) return viaEvents(conn, 'query')(sql, params);
+    const rows = [];
+    for await (const row of conn.query(sql, params).stream()) rows.push(row);
+    return rows;
+  });
+  // what is sent together keeps its order
+  const order = [];
+  await asAli({ id: 1 }, () => new Promise((resolve, reject) => {
+    for (const n of [1, 2, 3]) {
+      const sql = n === 1 ? 'SELECT total FROM orders WHERE id = ?' : 'SELECT ?';
+      conn.query(sql, [1]).on('error', reject).on('end', () => { order.push(n); if (n === 3) resolve(); });
+    }
+  }));
+  assert.deepEqual(order, [1, 2, 3]);
+  conn.end();
+  pool.end();
+});
