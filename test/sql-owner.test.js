@@ -46,6 +46,27 @@ test("someone else's record is not read, changed or deleted", () => {
   assert.equal(db.prepare('select sum(total) n from orders').get().n, 60);
 });
 
+test("someone else's record named by OR, CAST or BETWEEN", () => {
+  const db = database();
+  const ask = (body, sql, ...params) => asAli(body, () => db.prepare(sql).all(...params));
+  for (const [sql, ...params] of [
+    ['select * from orders where id = ? or total = ?', 2, 999], ['select * from orders where total = ? or (id = ? and total > 1)', 999, 2],
+    ['select * from orders where total > 0 and (id = ? or id = ?)', 1, 2], ['select * from orders where cast(id as text) = ?', '2'],
+    ['select * from orders o where ? = cast(o.id as varchar(20))', '2'], ['select * from orders where id = cast(? as integer)', '2'],
+    ['select * from orders where id between ? and ?', 2, 2], ['select * from orders where id between ? and ?', 1, 2],
+    ['select * from orders where id in (cast(? as integer), 9)', 2], ['select * from orders where id = cast(? as integer)', '2abc'],
+    [`select * from orders where ${'id = ? or '.repeat(40)}id = ?`, ...Array(40).fill(1), 2],
+  ]) assert.equal(ask({ ids: [1, 2, '2abc'] }, sql, ...params), 'idor', sql);
+  for (const [sql, ...params] of [
+    ['select * from orders where id = ? or total = ?', 1, 999], ['select * from orders where id = ? or owner_id = ?', 2, 'ali'],
+    ['select * from orders where cast(id as text) = ?', '3'], ['select * from orders where id between ? and ?', 1, 1],
+    ['select * from orders where not (id = ? or total = 1)', 2], ['select * from orders where id not between ? and ?', 2, 2],
+    ['select * from orders where id = ? and (id = ? or total = 10)', 1, 2],
+    // rows of others the app shows on purpose
+    ['select * from orders where owner_id = ? or total = 1', 'sara'], ['select * from orders where owner_id = ? or owner_id = ?', 'sara', 'ali'],
+  ]) assert.ok(Array.isArray(ask({ ids: [1, 2, 3], ownerId: 'sara' }, sql, ...params)), sql);
+});
+
 test('own records, scoped statements, lists and records the user did not name pass', () => {
   const db = database();
   assert.equal(asAli({ id: 1 }, () => db.prepare('select total from orders where id = ?').get(1)).total, 10);
