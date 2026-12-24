@@ -12,7 +12,7 @@ In-app protection for Node web apps (Node 20 or newer): Express, Fastify, Koa, H
 
 It flags user input only when it reaches a dangerous call **in a dangerous shape**: user text that changes a SQL statement or a shell command, a path that leaves its folder, a host the user chose that resolves inside your network, a MongoDB operator where a value belongs, a record id that opens someone else's data, an upload that is not what it claims to be. Ordinary text, Arabic included, passes.
 
-The checks run in the Wiqa engine, written in Rust and compiled to WebAssembly (`wasm/wiqa_engine.wasm`, ~270 KB, no native build). This package hooks the calls and the frameworks.
+The checks run in the Wiqa engine, written in Rust and compiled to WebAssembly (`wasm/wiqa_engine.wasm`, ~300 KB, no native build). This package hooks the calls and the frameworks.
 
 ### New in 0.4
 
@@ -20,6 +20,7 @@ The checks run in the Wiqa engine, written in Rust and compiled to WebAssembly (
 - XML external entities (`libxmljs2`, `libxmljs`).
 - `mysql2` events and streams wait for the owner check; Prisma 6 on MongoDB is tested on a real server.
 - Fewer ordinary requests refused: checked lists of numbers or columns in SQL (`?ids=1,2,3`, `?sort=price,name`), typed JSON (`{"$oid": ...}`), OData (`?$top=10`), and a sentence that quotes a local URL.
+- A very long text inside an `INSERT` or `UPDATE` no longer slows the check down, and a privileged field such as `role` is seen behind a function or a cast.
 - You are told when an option's name is misspelled, or when `ownedBy` is set and `setUser` is never called.
 
 **Updating:** `npm install wiqa` keeps an older 0.x version that package.json already names. Use `npm install wiqa@latest`, then restart the app. Your code stays as it is. All changes: [releases](https://github.com/wiqa-dev/wiqa-node/releases).
@@ -226,7 +227,7 @@ app.use(wiqa.express({ mode: 'monitor' }));   // راقب الأول، ولما 
 
 ## Tests
 
-`npm test` runs 508 tests. On top of them, before each release:
+`npm test` runs 516 tests. On top of them, before each release:
 
 - the real `pg`, `mysql2` and `mongodb` drivers against real PostgreSQL, MySQL and MongoDB servers, and real Prisma 6 with its own engine on MongoDB and SQLite;
 - the oldest and the newest supported version of the main frameworks and drivers, in off, monitor and block mode (`node test/versions/run.js`);
