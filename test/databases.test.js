@@ -33,7 +33,7 @@ function asAli(body, work) {
 }
 
 /** ask(sql, params) -> rows */
-async function judge(ask, mark = '?') {
+async function judge(ask, mark = '?', whole = mark === '$1' ? 'INTEGER' : 'SIGNED') {
   await ask('DROP TABLE IF EXISTS orders', []);
   await ask('CREATE TABLE orders (id INT PRIMARY KEY, owner_id VARCHAR(20), total INT)', []);
   for (const [id, owner, total] of ROWS) await ask(`INSERT INTO orders VALUES (${id}, '${owner}', ${total})`, []);
@@ -45,7 +45,7 @@ async function judge(ask, mark = '?') {
   assert.equal(await ali({ id: 2 }, `UPDATE orders SET total = 0 WHERE id = ${mark}`, 2), 'idor');
   assert.equal(await ali({ id: 2 }, `DELETE FROM orders WHERE id = ${mark}`, 2), 'idor');
   for (const [where, his, own] of [[`id = ${mark} OR total = 999`, 2, 1], [`CAST(id AS CHAR(20)) = ${mark}`, '2', '1'], [`id BETWEEN 1 AND ${mark}`, 2, 1],
-    [`id = CAST(${mark} AS ${mark === '$1' ? 'INTEGER' : 'SIGNED'})`, '2', '1']]) {
+    [`id = CAST(${mark} AS ${whole})`, '2', '1']]) {
     assert.equal(await ali({ id: 2 }, `DELETE FROM orders WHERE ${where}`, his), 'idor', where);
     assert.equal((await ali({ id: 1 }, `SELECT total FROM orders WHERE ${where}`, own))[0].total, 10, where);
   }
@@ -122,10 +122,11 @@ test('sequelize: bulk update and destroy, loaded records', { skip: without('sequ
 
 test('knex', { skip: without('knex') }, async () => {
   const db = optional('knex')({ client: 'pg', connection: PG });
-  await judge(async (sql, params) => (await db.raw(sql, params)).rows);
-  assert.equal(await asAli({ id: 2 }, () => db('orders').where({ id: 2 }).update({ total: 0 })), 'idor');
-  assert.equal(await asAli({ id: 1 }, () => db('orders').where({ id: 1 }).update({ total: 5 })), 1);
-  await db.destroy();
+  try {
+    await judge(async (sql, params) => (await db.raw(sql, params)).rows, '?', 'INTEGER');
+    assert.equal(await asAli({ id: 2 }, () => db('orders').where({ id: 2 }).update({ total: 0 })), 'idor');
+    assert.equal(await asAli({ id: 1 }, () => db('orders').where({ id: 1 }).update({ total: 5 })), 1);
+  } finally { await db.destroy(); }
 });
 
 test('mongodb driver', { skip }, async () => {
