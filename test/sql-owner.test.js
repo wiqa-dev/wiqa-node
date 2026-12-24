@@ -124,3 +124,36 @@ test('what a connection is sent behind a waiting statement keeps its order; pool
   assert.deepEqual(await order(false, true), inOrder);
   assert.deepEqual(await order(true, false), ['begin', 'select', 'commit', 'delete', 'delete']);
 });
+
+test('when the owner cannot be read the statement does not run in block mode, and the rule stays on', async () => {
+  const lost = new Error('Connection terminated unexpectedly');
+  const work = (mode) => {
+    const sent = [];
+    const driver = async (text) => { if (text.includes('wiqa owner')) throw lost; sent.push(text); return { rows: [] }; };
+    const inputs = collect({ body: { id: 2 } });
+    inputs.mode = mode;
+    return run(inputs, async () => {
+      wiqa.setUser('ali');
+      const args = ['update orders set total = 0 where id = $1', [2]];
+      const outcome = await runAfter(plan(inputs, ...args, 'postgresql'), {}, args, driver).then(() => 'ran', (error) => error);
+      return [outcome, sent.length];
+    });
+  };
+  assert.deepEqual(await work('block'), [lost, 0]);
+  assert.deepEqual(await work('monitor'), ['ran', 1]);
+  assert.equal(asAli({ id: 2 }, () => database().prepare('select * from orders where id = ?').get(2)), 'idor');
+});
+
+test('a schema in the rule, and a victim hidden in a very long list', () => {
+  wiqa.clearOwnershipRules();
+  wiqa.ownedBy('public.orders', 'owner_id', { sql: true });
+  const ids = [2, ...Array.from({ length: 70_000 }, (_, i) => 1000 + i)];
+  const inputs = collect({ body: { ids } });
+  inputs.mode = 'block';
+  run(inputs, () => {
+    wiqa.setUser('ali');
+    const asked = plan(inputs, 'delete from orders where id = ANY($1)', [ids], 'postgresql');
+    assert.equal(asked.values.length, 0);
+    assert.throws(() => asked.judge(database().prepare(asked.text).all()), /idor/);
+  });
+});
