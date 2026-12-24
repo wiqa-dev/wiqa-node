@@ -24,7 +24,7 @@ app.use(wiqa.express({ mode: 'monitor' }));   // watch first, then 'block'
 | Hono | `app.use(wiqa.hono(opts))` |
 | NestJS (Express) | `imports: [wiqa.nestModule(opts)]` · on Fastify: `app.register(wiqa.fastify(opts))` |
 | Next.js route handlers, Remix, SvelteKit, Bun/Deno serve | `export const POST = wiqa.fetch(handler, opts)` |
-| Plain `http` | `http.createServer(wiqa.http(handler, opts))` (the body is checked and then handed to the handler; in block mode one over `maxBody` is refused, so raise it if you take big JSON) |
+| Plain `http` | `http.createServer(wiqa.http(handler, opts))` (the body is checked and then handed to the handler; in block mode a JSON, form or plain text body over `maxBody` is refused, so raise it if you take big JSON) |
 
 - `monitor`: nothing changes for your users. Each finding is logged (`logger.warn`) with the reason in Arabic and English and how to fix it.
 - `block`: the dangerous call is stopped before it runs and the request gets `403`, even when your code catches the error and tries to answer 200 or 500.
@@ -42,14 +42,15 @@ Every adapter takes the same options: `wiqa.express(opts)`, `wiqa.fastify(opts)`
 | `blockMessage` | `'تم رفض الطلب لأسباب أمنية. / Request blocked for security reasons.'` | the `detail` text a blocked user sees |
 | `banAfter` | `0` (off) | ban an address after this many attacking requests within `banMinutes` |
 | `banMinutes` | `15` | how long a ban lasts, and the window attacks are counted in |
+| `bansFile` | none | a file bans are written to: they survive a restart and hold in every process that uses the same file (PM2, cluster). Attacks are still counted per process |
 | `banMessage` | Arabic + English, with `{minutes}` | the `detail` a banned user sees |
 | `clientIpHeader` | none | the header your proxy puts the visitor's address in: `'cf-connecting-ip'` behind Cloudflare, `'x-real-ip'` or `'x-forwarded-for'` behind nginx |
 | `trustedProxies` | `1` | how many of your proxies add to `X-Forwarded-For` (it is read from the right) |
 | `loginLimit` | `0` (off) | failed sign-ins on one account from one address before that login path answers 429 |
 | `loginMinutes` | `15` | how long a login lock lasts |
 | `hideErrors` | `true` | in block mode, a 5xx page that shows a stack trace or a database error is replaced by a plain 500 with a reference |
-| `maxBody` | `1000000`, `8000000` for plain http | fetch handlers, Hono and plain http: a body over this size is refused as `oversized-input` |
-| `maxUpload` | `20000000` | multipart bodies up to this size are read and each file judged by its content |
+| `maxBody` | `1000000`, `8000000` for plain http | fetch handlers, Hono and plain http: a JSON, form or plain text body over this size is refused as `oversized-input`; any other type (a big CSV or XML import) goes on, with a line in the log that it was not read |
+| `maxUpload` | `20000000` | fetch handlers: a multipart body up to this size is judged before your handler runs, a bigger one piece by piece while the handler reads it. On the other frameworks uploads of any size are judged piece by piece, each piece before your parser gets it |
 | `crossSite` | `'log'` | requests the browser marks as coming from another site with your cookies (CSRF): `'off'`, `'log'` or `'block'` |
 | `trustedOrigins` | `[]` | sites allowed to post back through the browser, such as a payment page: `['https://accept.paymob.com']` |
 | `redirectHosts` | `[]` | outside sites the app may send visitors to: `['pay.example.com', '.partner.org']` (a leading dot allows subdomains) |
@@ -135,7 +136,15 @@ const prisma = wiqa.prisma(new PrismaClient({ adapter }));
 wiqa.ownedBy('Order', 'ownerId');
 ```
 
-This also refuses a filter operator the user sent as a value (`{"token": {"not": null}}` into `where: { token: req.body.token }`). Admins, `also` and `sharedIf` never fire; requests without `setUser` are not checked.
+**SQL written by hand** (`pg`, `mysql2`, `better-sqlite3`, `sqlite3`, `node:sqlite`, Knex, Sequelize bulk statements): name the table and add `sql: true`.
+
+```js
+wiqa.ownedBy('orders', 'owner_id', { sql: true });
+```
+
+Before a `SELECT`, `UPDATE` or `DELETE` on that one table that names records by an id from the request, Wiqa reads their owner column with one extra query on the same connection. In block mode, if that query fails (a timeout, a lost connection), your statement does not run and your code gets the database's error. When the column does not exist the rule is switched off, with a warning. A new rule can start with `{ sql: true, monitor: true }`, which only logs.
+
+`wiqa.prisma` also refuses a filter operator the user sent as a value (`{"token": {"not": null}}` into `where: { token: req.body.token }`). Admins, `also` and `sharedIf` never fire; requests without `setUser` are not checked.
 
 ## What it covers
 
@@ -147,14 +156,15 @@ This also refuses a filter operator the user sent as a value (`{"token": {"not":
 | Path traversal | `fs` callback, sync and promises APIs, including paths built with `path.join` |
 | SSRF | every TCP connection (`net.Socket#connect`: http, https, undici, drivers) and `fetch` |
 | NoSQL operators, ReDoS, XSS in the request | at the door, before the app runs |
-| IDOR (someone else's record, by id) | `mongodb` / Mongoose reads, lists by id, and writes to one or many records, Sequelize `afterFind`, Prisma with `wiqa.prisma(client)`; needs `ownedBy` + `setUser`. Walking your own ids never fires |
+| IDOR (someone else's record, by id) | `mongodb` / Mongoose reads, lists by id, writes to one or many records, `bulkWrite`, and `aggregate` by its first `$match`; Sequelize `afterFind`; Prisma with `wiqa.prisma(client)`; SQL written by hand with `sql: true`; needs `ownedBy` + `setUser`. Walking your own ids never fires |
 | Login brute force | any request with a password-like field answered 400/401/403, per address + login path + account, plus a spray count per path; `loginLimit` |
 | Error-page leaks | 5xx bodies with a Node stack trace or a database error (Sequelize, TypeORM, Prisma, MongoDB, pg, mysql, sqlite); replaced by a plain 500 in block mode |
 | Risky settings (warned once) | session cookies without `HttpOnly`/`Secure`, CORS `*`/`null` with credentials |
 | Unsafe deserialization | `node-serialize`, `js-yaml` with a JavaScript-capable schema (js-yaml 3 default), `vm.runIn*Context` / `vm.Script` / `vm.compileFunction` on data the user sent (plain, base64, hex, cookies) |
+| Template injection | user text that is code inside a template the app builds (`ejs.render('Hi ' + name)`): `ejs`, `handlebars`, `nunjucks`, `pug`, `lodash.template`, `underscore`, `eta`. User text passed as a value never fires, a template that only names values (`{{ first_name }}`) passes, and admins (`setUser(id, { admin: true })`) are not checked |
 | Weak password hashing (warned once) | `crypto.createHash` / `crypto.hash` with md5 or sha1 over the request's password |
 | JWT misuse (warned once) | `jsonwebtoken`: short or well-known HMAC secrets, `none` allowed in `verify`; `jose`: short or well-known HMAC secrets, `UnsecuredJWT` |
-| Malicious uploads | multer (also `@koa/multer`; a blocked file is removed from storage), express-fileupload, formidable / koa-body, `@fastify/multipart` (with `attachFieldsToBody`, or streamed with `request.file()` / `parts()`), `request.formData()` in fetch handlers and Hono |
+| Malicious uploads, any size, judged piece by piece before the app gets each piece | every parser that reads the request itself: multer (also `@koa/multer`; a blocked file is removed from storage), express-fileupload, formidable / koa-body, `@fastify/multipart` (with `attachFieldsToBody`, or streamed with `request.file()` / `parts()`), `request.formData()` in fetch handlers and Hono |
 | Second-order injection | text the app read back from its database in the same request (SQL rows, MongoDB documents) that changes a later SQL statement or shell command; stored text used with parameters never fires |
 | Mass assignment | an `INSERT`/`UPDATE` or MongoDB insert/update that writes a privileged field (`role`, `isAdmin`, `verified`, `balance`, `plan`...) with the value the request sent for it; a value the server sets itself never fires; logged by default, `massAssignment: 'block'` to stop it |
 | Open redirect | the `Location` the app sends (Express, Fastify, Koa, plain http, fetch handlers, Hono) pointing to another site the user typed, read the way browsers read it (`//evil.com`, `/\evil.com`, `https://you.com@evil.com`, tabs inside), or a `javascript:` / `data:` address; list the outside sites you send people to in `redirectHosts: ['pay.example.com', '.partner.org']` |
@@ -162,7 +172,15 @@ This also refuses a filter operator the user sent as a value (`{"token": {"not":
 
 What counts as user input: query and form fields, JSON at any depth (also JSON or base64 sent inside a value), path segments, cookies, `User-Agent`, `Referer` and custom `X-*` headers, multipart fields and file names. Values are kept whole: padding a request with thousands of values or a very long value does not hide a payload, and a request too large or too deep to inspect whole (over 8 MB of text, 256 levels, or a fetch-handler body over `maxBody`) is reported as `oversized-input` and refused in block mode. A body parsed after wiqa ran (wiqa mounted before `express.json()`, or multer on a route) is still read when a query, command, file or connection is made. Redirects followed by `fetch` are checked hop by hop.
 
-Not covered: Prisma on MongoDB and Prisma versions that run queries in their own engine (no driver adapter), records reached through Prisma `include` or MongoDB `aggregate` / `bulkWrite` in the ownership check, `jose` when the app is bundled into one file, anything past the first 64 KB of a file streamed through `@fastify/multipart` (every other upload is read whole), DEBUG-style settings (Node has no single flag; leaked stack traces are caught instead), and general rate limiting (requests per minute): wiqa bans repeat attackers (`banAfter`) and locks password guessing (`loginLimit`), but it does not count ordinary traffic; use your proxy or `express-rate-limit` for that.
+Not covered:
+
+- Prisma on MongoDB, and Prisma versions that run queries in their own engine (no driver adapter).
+- Ownership of records reached only through a join, a subquery or an aggregate's later stages, and callback-less event-style calls of `mysql2` (`db.query(sql).on('result', ...)`).
+- `jose` when the app is bundled into one file.
+- XML external entities: there is no hook for `libxmljs`; keep its `noent` option off.
+- An upload whose text needs the file's meaning to be judged (a macro inside an Office file, a crafted font): Wiqa is not an antivirus.
+- DEBUG-style settings (Node has no single flag; leaked stack traces are caught instead).
+- General rate limiting (requests per minute): Wiqa bans repeat attackers (`banAfter`) and locks password guessing (`loginLimit`), but it does not count ordinary traffic; use your proxy or `express-rate-limit` for that.
 
 ## بالعربي
 
@@ -182,7 +200,7 @@ app.use(wiqa.express({ mode: 'monitor' }));   // راقب الأول، ولما 
 
 ## Tests
 
-`npm test` runs 342 tests: the same attack and harmless cases as wiqa-python's `test_evasion.py`, `test_idor.py`, `test_response_checks.py`, `test_unsafe.py` and `test_v09.py`; the same apps on Express, Fastify, Koa, Hono, NestJS, a fetch handler and plain http; the real `pg`, `mysql2`, `mongodb`, `multer`, `jsonwebtoken` and `http` stacks; and `hardening.test.js`, one test per bypass found in the red-team review before the first release; and `flows.test.js`, the open-redirect bypass list from the OWASP testing guide and CWE-601, mass assignment through SQL and MongoDB, and second-order injection through a stored name, each with a legitimate twin that must pass; `parity.test.js` and `prisma.test.js`, the request bodies, uploads, ids and ownership cases below the first versions' reach; and `report.test.js`, the monthly report and `npx wiqa report`.
+`npm test` runs 384 tests: the same attack and harmless cases as wiqa-python's `test_evasion.py`, `test_idor.py`, `test_response_checks.py`, `test_unsafe.py` and `test_v09.py`; the same apps on Express, Fastify, Koa, Hono, NestJS, a fetch handler and plain http; the real `pg`, `mysql2`, `mongodb`, `multer`, `jsonwebtoken` and `http` stacks; and `hardening.test.js`, one test per bypass found in the red-team review before the first release; and `flows.test.js`, the open-redirect bypass list from the OWASP testing guide and CWE-601, mass assignment through SQL and MongoDB, and second-order injection through a stored name, each with a legitimate twin that must pass; `parity.test.js` and `prisma.test.js`, the request bodies, uploads, ids and ownership cases below the first versions' reach; and `report.test.js`, the monthly report and `npx wiqa report`.
 
 Rebuild the engine: in `../wiqa-engine`, `cargo build --release --target wasm32-unknown-unknown` and copy `target/wasm32-unknown-unknown/release/wiqa_engine.wasm` to `wasm/`.
 

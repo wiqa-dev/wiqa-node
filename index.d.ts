@@ -18,6 +18,8 @@ export interface Options {
   clientIpHeader?: string;
   trustedProxies?: number;
   eventsFile?: string;
+  /** Bans are written here: they survive a restart and hold in every process that uses the same file. */
+  bansFile?: string;
   maxBody?: number;   // bytes of request body wiqa reads itself (http and fetch adapters)
   loginLimit?: number;
   loginMinutes?: number;
