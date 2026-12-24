@@ -5,6 +5,15 @@ const { fork } = require('node:child_process');
 const net = require('node:net');
 const LAYERS = ['off', 'storage', 'begin', 'response', 'all'];
 
+const text = (size) => JSON.stringify({ note: 'hello world '.repeat(Math.ceil(size / 12)).slice(0, size - 11) });
+const CASES = { // CASE=name
+  get: ['GET /?q=hello&page=2'],
+  json200: ['POST /', 'application/json', text(200)],
+  json10k: ['POST /', 'application/json', text(10240)],
+  form: ['POST /', 'application/x-www-form-urlencoded', 'name=hello&email=a%40b.co&note=hello+world'],
+  db5: ['GET /db?q=hello&page=2'],
+};
+
 function serve(folder, layer) {
   const http = require('node:http');
   const load = (name) => require(path.join(folder, name));
@@ -28,8 +37,14 @@ function serve(folder, layer) {
   if (layer === 'storage') app.use((req, res, next) => context.run(context.collect({}), next));
   if (layer === 'begin') app.use((req, res, next) => { engine.begin(facts(req)); next(); });
   if (layer === 'response') app.use((req, res, next) => { shared.guardResponse(res, engine, { inputs: null, path: '/', ref: 'x' }); next(); });
+  app.use(express.json(), express.urlencoded({ extended: true }));
   if (layer.startsWith('all')) app.use(load('.').express({ mode: 'monitor', logger: { warn() {}, error() {} } }));
-  app.use((req, res) => res.json({ ok: 1 }));
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync(':memory:');
+  app.use((req, res) => {
+    if (req.path === '/db') for (let i = 0; i < 5; i++) db.prepare("SELECT 'hello' AS name").get();
+    res.json({ ok: 1 });
+  });
   const server = http.createServer(app).listen(0, '127.0.0.1', () => process.send({ port: server.address().port }));
   let before;
   process.on('message', (m) => {
@@ -42,7 +57,8 @@ function serve(folder, layer) {
 const once = (child, key) => new Promise((resolve) => child.on('message', function on(m) { if (key in m) { child.off('message', on); resolve(m[key]); } }));
 /** n requests on one kept-alive socket, `depth` in flight at a time. */
 function fire(port, n, depth = 32) {
-  const request = 'GET /?q=hello&page=2 HTTP/1.1\r\nHost: localhost\r\nUser-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64)\r\nCookie: sid=abcdef123456\r\nAccept: text/html\r\n\r\n';
+  const [line, type, body] = CASES[process.env.CASE || 'get'];
+  const request = `${line} HTTP/1.1\r\n${body ? `Content-Type: ${type}\r\nContent-Length: ${body.length}\r\n` : ''}Host: localhost\r\nUser-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64)\r\nCookie: sid=abcdef123456\r\nAccept: text/html\r\n\r\n${body || ''}`;
   return new Promise((resolve, reject) => {
     let sent = 0; let got = 0;
     const socket = net.connect(port, '127.0.0.1', () => { sent = depth; socket.write(request.repeat(depth)); });
