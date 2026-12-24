@@ -28,3 +28,21 @@ test('a body the parser puts in place of an empty one is read', () => {
   assert.ok(inputs.strings.includes('typed later'));
   assert.equal(inputs.operatorValues.length, 1);
 });
+
+test('a query of the app with a BigInt is a query like any other', () => {
+  const { check } = require('../lib/guards/mongo');
+  const { collect } = require('../lib/context');
+  assert.deepEqual(check({ price: { $gt: 5n } }, collect({ queryPairs: [['q', 'shoes']] }), 'mongo'), []);
+  assert.doesNotThrow(() => check({ price: { $gt: 5n } }, collect({ body: { price: { $gt: '' } } }), 'mongo'));
+});
+
+test('a field the app parses after its first write is still what the user sent', () => {
+  const mass = require('../lib/mass');
+  const { collect } = require('../lib/context');
+  const body = { profile: '{"role":"admin"}' };
+  const inputs = collect({ body });
+  inputs.massBody = body;
+  assert.equal(mass.checkDocument(inputs, { seen: 1 }, 'mongo'), null);
+  body.profile = JSON.parse(body.profile);
+  assert.equal(mass.checkDocument(inputs, { role: 'admin' }, 'mongo')?.kind, 'mass-assignment');
+});
