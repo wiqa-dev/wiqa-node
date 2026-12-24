@@ -64,7 +64,7 @@ export function regexRisk(value: string): boolean;
 export function xssRisk(value: string): boolean;
 export function patchCollectionClass(cls: Function): boolean;
 export function setUser(userId: unknown, options?: { also?: unknown[]; admin?: boolean }): void;
-export function ownedBy(target: string | Function, field?: string, options?: { sharedIf?: (record: any) => boolean; monitor?: boolean }): void;
+export function ownedBy(target: string | Function, field?: string, options?: { sharedIf?: (record: any) => boolean; monitor?: boolean; /** target is a SQL table queried by hand */ sql?: boolean }): void;
 /** Wrap a PrismaClient once: user-sent filter operators and ownedBy('Model') rules are then checked. */
 export function prisma<T>(client: T): T;
 export function clearOwnershipRules(): void;
