@@ -39,6 +39,17 @@ test('mysql2: an injected query is refused before it is sent', async () => {
   conn.destroy();
 });
 
+test('mysql2: ordinary queries work during a request, with a callback and as a stream', async () => {
+  const connection = require('mysql2').createConnection({ host: '127.0.0.1', port: 1 });
+  connection.on('error', () => {});
+  const answers = await run(blockedInputs(['ali']), () => Promise.all(['query', 'execute'].map((method) => new Promise((resolve) => {
+    connection[method]('SELECT 1 AS a', (error) => resolve(error.code));
+  }))));
+  assert.deepEqual(answers, ['ECONNREFUSED', 'ECONNREFUSED']);
+  run(blockedInputs(['ali']), () => connection.query('SELECT 1 AS a').on('error', () => {}));
+  connection.destroy();
+});
+
 test('mongodb driver: an operator object from the user is refused before it is sent', async () => {
   const { MongoClient } = require('mongodb');
   const client = new MongoClient('mongodb://127.0.0.1:1', { serverSelectionTimeoutMS: 100 });

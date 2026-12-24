@@ -8,7 +8,8 @@ const { collect, run } = require('../lib/context');
 
 const skip = !process.env.WIQA_DATABASES && 'needs database servers';
 const PG = { host: '127.0.0.1', user: 'wiqa', password: 'wiqa', database: 'wiqa', port: 5432 };
-const MY = { host: '127.0.0.1', user: 'root', password: 'wiqa', database: 'wiqa', port: 3306 };
+// a throwaway server on this machine: its key may be asked for without TLS
+const MY = { host: '127.0.0.1', user: 'root', password: 'wiqa', database: 'wiqa', port: 3306, allowPublicKeyRetrieval: true };
 const MONGO = 'mongodb://127.0.0.1:27017/wiqa';
 const ROWS = [[1, 'ali', 10], [2, 'sara', 20], [3, 'ali', 30]];
 const ATTACK = '1 OR 1=1';
@@ -95,7 +96,7 @@ test('statements sent together in a transaction keep their order', { skip }, asy
 test('sequelize: bulk update and destroy, loaded records', { skip: without('sequelize') }, async () => {
   const { Sequelize, DataTypes } = optional('sequelize');
   for (const [dialect, at] of [['postgres', PG], ['mysql', MY]]) {
-    const db = new Sequelize(at.database, at.user, at.password, { host: at.host, port: at.port, dialect, logging: false });
+    const db = new Sequelize(at.database, at.user, at.password, { host: at.host, port: at.port, dialect, logging: false, dialectOptions: dialect === 'mysql' ? { allowPublicKeyRetrieval: true } : {} });
     const Order = db.define('Order', {
       id: { type: DataTypes.INTEGER, primaryKey: true }, ownerId: { type: DataTypes.STRING, field: 'owner_id' }, total: DataTypes.INTEGER,
     }, { tableName: 'orders', timestamps: false });
