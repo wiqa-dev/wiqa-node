@@ -85,7 +85,8 @@ test('login attempts need a password-like field; the account is read from the us
   assert.equal(responseChecks.isLoginAttempt({ token: 'expired' }), false);
   assert.equal(responseChecks.isLoginAttempt({}, [['otp', '1234']]), true);
   assert.equal(responseChecks.isLoginAttempt({ newPassword: '' }), false);
-  assert.equal(responseChecks.loginAccount({ Email: ' Ali@Example.com ', password: 'x' }), 'ali@example.com');
+  assert.deepEqual(responseChecks.loginAccounts({ Email: ' Ali@Example.com ', password: 'x' }), ['ali@example.com']);
+  assert.deepEqual(responseChecks.loginAccounts({ email: 'a', user: { login: 'b' }, password: 'x' }), ['a', 'b']);
 });
 
 test('leak detail: Node stack frames and database errors, not plain messages', () => {
@@ -341,6 +342,18 @@ for (const name of Object.keys(STARTERS)) {
       }
       for (let i = 0; i < 10; i += 1) assert.equal((await call('GET', '/me')).status, 401);
       assert.equal((await call('POST', '/login', { json: GOOD })).status, 200);
+    });
+  });
+
+  test(`${name}: guesses sent at once, to other spellings of the page or next to made-up accounts do not slip by`, async () => {
+    await withApp(name, { mode: 'block', loginLimit: 3 }, async ({ call }) => {
+      const sent = await Promise.all(Array.from({ length: 12 }, () => call('POST', '/login', { json: BAD })));
+      assert.equal(sent.filter((r) => r.status === 401).length, 3);
+      for (const path of ['/login?x=1', '/%6Cogin', '/login/', '/LOGIN']) {
+        assert.equal((await call('POST', path, { json: BAD })).status, 429, path);
+      }
+      assert.equal((await call('POST', '/login', { json: { ...BAD, username: 'someone-new' } })).status, 429);
+      assert.equal((await call('POST', '/login', { json: { email: 'sara@example.com', password: 'right' } })).status, 200);
     });
   });
 

@@ -65,7 +65,7 @@ A name that is not in this table does nothing, and the log says so. Every adapte
 | `banMessage` | Arabic + English, with `{minutes}` | the `detail` a banned user sees |
 | `clientIpHeader` | none | the header your proxy puts the visitor's address in: `'cf-connecting-ip'` behind Cloudflare, `'x-real-ip'` or `'x-forwarded-for'` behind nginx |
 | `trustedProxies` | `1` | how many of your proxies add to `X-Forwarded-For` (it is read from the right) |
-| `loginLimit` | `0` (off) | failed sign-ins on one account from one address before that login path answers 429 |
+| `loginLimit` | `0` (off) | failed sign-ins on one account from one address before its next sign-in answers 429 |
 | `loginMinutes` | `15` | how long a login lock lasts |
 | `hideErrors` | `true` | in block mode, a 5xx page that shows a stack trace or a database error is replaced by a plain 500 with a reference |
 | `maxBody` | `1000000`, `8000000` for plain http | fetch handlers, Hono and plain http: a JSON, form or plain text body over this size is refused as `oversized-input`; a body of another type that starts like one JSON document is refused too; anything else (a big CSV, XML or NDJSON import) goes on, with a line in the log that it was not read |
@@ -140,7 +140,7 @@ A header your own proxy does not overwrite can be faked by the visitor, so name 
 app.use(wiqa.express({ mode: 'block', loginLimit: 5, loginMinutes: 15 }));
 ```
 
-- `loginLimit`: a request with a password-like field (`password`, `passphrase`, `otp`, `pin`, also nested or in GraphQL `variables`) answered 400/401/403 is one failed sign-in. After `loginLimit` failures on one account from one address, that login path answers `429` for that address for `loginMinutes`. A success on the same account clears its count; 4 × `loginLimit` failures across any accounts lock the address too. Requests without a password field (an expired token answered 401) never count. A sign-in from the server itself (`127.0.0.1`) is never locked, so try it from another address.
+- `loginLimit`: a request with a password-like field (`password`, `passphrase`, `otp`, `pin`, also nested or in GraphQL `variables`) answered 400/401/403 is one failed sign-in. After `loginLimit` failures on one account from one address, signing in to it from there answers `429` for `loginMinutes`, on every path. A success on the same account clears its count; 4 × `loginLimit` failures across any accounts lock every sign-in from the address. Requests without a password field (an expired token answered 401) never count. A sign-in from the server itself (`127.0.0.1`) is never locked, so try it from another address.
 - `hideErrors`: in block mode a 5xx body with a Node stack trace or a database error (Sequelize, TypeORM, Prisma, MongoDB, pg, mysql, sqlite) is replaced by `{"detail": "حصل خطأ في السيرفر. / Something went wrong on our side.", "reference": ...}`; the original is logged.
 - Settings, warned once per process: session cookies without `HttpOnly` (or `Secure` over HTTPS), CORS that sends credentials to `*` or `null`.
 
@@ -198,7 +198,7 @@ Before a `SELECT`, `UPDATE` or `DELETE` that names that table's records by an id
 | SSRF | every TCP connection (`net.Socket#connect`: http, https, undici, drivers) and `fetch` |
 | NoSQL operators, ReDoS, XSS in the request | at the door, before the app runs |
 | IDOR (someone else's record, by id) | `mongodb` / Mongoose reads, lists by id, writes to one or many records, `bulkWrite`, and `aggregate` by its first `$match`; Sequelize `afterFind`; Prisma with `wiqa.prisma(client)`; SQL written by hand with `sql: true`, also when the table is joined, in a `WITH` or in a subquery whose rows are returned; needs `ownedBy` + `setUser`. Walking your own ids never fires |
-| Login brute force | any request with a password-like field answered 400/401/403, per address + login path + account, plus a spray count per path; `loginLimit` |
+| Login brute force | any request with a password-like field answered 400/401/403, per address + account, plus a count of all accounts per address; `loginLimit` |
 | Error-page leaks | 5xx bodies with a Node stack trace or a database error (Sequelize, TypeORM, Prisma, MongoDB, pg, mysql, sqlite); replaced by a plain 500 in block mode |
 | Risky settings (warned once) | session cookies without `HttpOnly`/`Secure`, CORS `*`/`null` with credentials |
 | Unsafe deserialization | `node-serialize`, `js-yaml` with a JavaScript-capable schema (js-yaml 3 default), `vm.runIn*Context` / `vm.Script` / `vm.compileFunction` on data the user sent (plain, base64, hex, cookies) |
@@ -216,6 +216,8 @@ What counts as user input: query and form fields, JSON at any depth (also JSON o
 Not covered:
 
 - A value the app changes in a way of its own before it goes into raw SQL or a command (letters replaced, reversed, cut in the middle): it is no longer the text the user sent. Bind the parameters there; bound values need none of this.
+- A text that repeats, sign for sign, a part of the statement that could be an attack by itself (`price < 5 or stock = 0` in a search whose own SQL holds those words): it is refused, bound or not, because Wiqa cannot tell who wrote it.
+- Sorting by a plain column the visitor names (`sort=name,price`): that is what the page is for, so list the columns you allow.
 - Prisma on MongoDB, or with its own query engine (Prisma 6 and older without a driver adapter), when the client is not wrapped with `wiqa.prisma(client)`: there is no driver under it to watch.
 - Ownership of records that only decide which other rows are returned (`WHERE order_id IN (SELECT id FROM orders WHERE id = ?)`), and of those an aggregate reaches after its first `$match`. A condition on another joined table that rows have to meet (`JOIN members m ON m.order_id = o.id AND m.user_id = ?`) counts as the app's own check when its column has the owner's name. A record is named by `=`, `IN`, `= ANY` or `BETWEEN` (its two ends), also in an arm of an `OR` and with a `CAST` around the id. `LIKE`, `<`, `>` and anything worked out from the id (`id + 0`) are not read, so filter by the owner there.
 - A text without spaces that is a regular expression with a nested quantifier (`(a+)+`) is refused in block mode wherever it is sent, a comment on a programming forum included. Inside a sentence it passes.
@@ -246,7 +248,7 @@ app.use(wiqa.express({ mode: 'monitor' }));   // راقب الأول، ولما 
 
 ## Tests
 
-`npm test` runs 556 tests. On top of them, before each release:
+`npm test` runs 563 tests. On top of them, before each release:
 
 - the real `pg`, `mysql2` and `mongodb` drivers against real PostgreSQL, MySQL and MongoDB servers, and real Prisma 6 with its own engine on MongoDB and SQLite;
 - the oldest and the newest supported version of the main frameworks and drivers, in off, monitor and block mode (`node test/versions/run.js`);
