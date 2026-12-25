@@ -44,6 +44,20 @@ test('a rewritten attack is not learned as a statement of the app', () => {
   assert.equal(within(["x' or '2'='2"], () => sql.check(statement, 'sqlite')).length, 1);
 });
 
+test('a statement learned while the app turned the text around in its own way excuses no attack', () => {
+  const statement = "SELECT id FROM turned WHERE name = 'x' or '3'='3'";
+  assert.equal(within(['eCcgb3IgJzMnPSczJw=='], () => sql.check(statement, 'sqlite')).length, 0); // in an encoding nobody asked about
+  assert.equal(within(["x' or '3'='3"], () => sql.check(statement, 'sqlite')).length, 1);
+  assert.equal(within(["a,X' OR '3'='3"], () => sql.check(statement, 'sqlite')).length, 1);
+});
+
+test('a long statement is judged like a short one', () => {
+  const article = "<p>it's 50% off; see <a href=\"/p\">more</a>, please</p>\n".repeat(2000);
+  const statement = (tail) => `INSERT INTO long (body, name) VALUES ('${article.replaceAll("'", "''")}', '${tail}')`;
+  assert.equal(within([article, 'a,ali'], () => sql.check(statement('ali'), 'sqlite')).length, 0);
+  assert.equal(within([article, "a,x' || (select 1) || '"], () => sql.check(statement("x' || (select 1) || '"), 'sqlite')).length, 1);
+});
+
 const ORDINARY = [
   ['red, or blue', "SELECT * FROM a WHERE x = 1 OR y = 2 AND name = 'red, or blue'"],
   ["the 'active' ones", "SELECT * FROM a1 WHERE state = 'active' AND q = $1"],

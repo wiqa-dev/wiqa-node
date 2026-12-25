@@ -214,11 +214,11 @@ test('error-leak check stays fast on a page that echoes "at a at a ..."', () => 
 });
 
 test('nested and GraphQL login forms count as login attempts', () => {
-  const { isLoginAttempt, loginAccount } = require('../lib/response');
+  const { isLoginAttempt, loginAccounts } = require('../lib/response');
   assert.ok(isLoginAttempt({ user: { email: 'a@b.co', password: 'x' } }));
   assert.ok(isLoginAttempt({ query: 'mutation', variables: { input: { email: 'a@b.co', password: 'x' } } }));
   assert.ok(isLoginAttempt({ passphrase: 'x' }));
-  assert.equal(loginAccount({ user: { email: 'A@b.co', password: 'x' } }), 'a@b.co');
+  assert.deepEqual(loginAccounts({ user: { email: 'A@b.co', password: 'x' } }), ['a@b.co']);
   assert.ok(!isLoginAttempt({ title: 'hello' }));
 });
 
