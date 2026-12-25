@@ -211,10 +211,11 @@ Before a `SELECT`, `UPDATE` or `DELETE` that names that table's records by an id
 | Open redirect | the `Location` the app sends (Express, Fastify, Koa, plain http, fetch handlers, Hono) pointing to another site the user typed, read the way browsers read it (`//evil.com`, `/\evil.com`, `https://you.com@evil.com`, tabs inside), or a `javascript:` / `data:` address; list the outside sites you send people to in `redirectHosts: ['pay.example.com', '.partner.org']` |
 | Cross-site requests (CSRF) | browser requests with cookies that the browser marks cross-site; logged by default, `crossSite: 'block'` to stop them |
 
-What counts as user input: query and form fields, JSON at any depth (also JSON or base64 sent inside a value), path segments, cookies, `User-Agent`, `Referer` and custom `X-*` headers, multipart fields and file names. Values are kept whole: padding a request with thousands of values or a very long value does not hide a payload, and a request too large or too deep to inspect whole (over 8 MB of text, 256 levels, or a fetch-handler body over `maxBody`) is reported as `oversized-input` and refused in block mode. A body parsed after wiqa ran (wiqa mounted before `express.json()`, or multer on a route) is still read when a query, command, file or connection is made. Redirects followed by `fetch` are checked hop by hop.
+What counts as user input: query and form fields, JSON at any depth (also JSON or base64 sent inside a value), path segments, cookies, `User-Agent`, `Referer` and custom `X-*` headers, multipart fields and file names. For SQL and shell commands a value is also looked for as an app may have changed it first: in capitals, one item or one word of it, decoded once more, without tags or with other spaces. Values are kept whole: padding a request with thousands of values or a very long value does not hide a payload, and a request too large or too deep to inspect whole (over 8 MB of text, 256 levels, or a fetch-handler body over `maxBody`) is reported as `oversized-input` and refused in block mode. A body parsed after wiqa ran (wiqa mounted before `express.json()`, or multer on a route) is still read when a query, command, file or connection is made. Redirects followed by `fetch` are checked hop by hop.
 
 Not covered:
 
+- A value the app changes in a way of its own before it goes into raw SQL or a command (letters replaced, reversed, cut in the middle): it is no longer the text the user sent. Bind the parameters there; bound values need none of this.
 - Prisma on MongoDB, or with its own query engine (Prisma 6 and older without a driver adapter), when the client is not wrapped with `wiqa.prisma(client)`: there is no driver under it to watch.
 - Ownership of records that only decide which other rows are returned (`WHERE order_id IN (SELECT id FROM orders WHERE id = ?)`), and of those an aggregate reaches after its first `$match`. A condition on another joined table that rows have to meet (`JOIN members m ON m.order_id = o.id AND m.user_id = ?`) counts as the app's own check when its column has the owner's name. A record is named by `=`, `IN`, `= ANY` or `BETWEEN` (its two ends), also in an arm of an `OR` and with a `CAST` around the id. `LIKE`, `<`, `>` and anything worked out from the id (`id + 0`) are not read, so filter by the owner there.
 - A text without spaces that is a regular expression with a nested quantifier (`(a+)+`) is refused in block mode wherever it is sent, a comment on a programming forum included. Inside a sentence it passes.
@@ -245,7 +246,7 @@ app.use(wiqa.express({ mode: 'monitor' }));   // راقب الأول، ولما 
 
 ## Tests
 
-`npm test` runs 526 tests. On top of them, before each release:
+`npm test` runs 556 tests. On top of them, before each release:
 
 - the real `pg`, `mysql2` and `mongodb` drivers against real PostgreSQL, MySQL and MongoDB servers, and real Prisma 6 with its own engine on MongoDB and SQLite;
 - the oldest and the newest supported version of the main frameworks and drivers, in off, monitor and block mode (`node test/versions/run.js`);
