@@ -84,7 +84,7 @@ test('open redirect: back to the page the visitor came from passes, and hides no
   app.use(wiqa.express({ mode: 'block', logger: quiet }));
   app.get('/back', (req, res) => res.redirect(req.get('referer')));
   app.get('/login', (req, res) => res.redirect(req.query.next));
-  const headers = { referer: 'https://accounts.example/oauth' };
+  const headers = { referer: 'https://accounts.example/OAuth?for=Shop' };
   await serve(app, async (url) => {
     assert.equal((await fetch(`${url}/back`, { headers, redirect: 'manual' })).status, 302);
     assert.equal((await fetch(`${url}/login?next=${encodeURIComponent(headers.referer)}`, { headers, redirect: 'manual' })).status, 403);
@@ -94,8 +94,8 @@ test('open redirect: back to the page the visitor came from passes, and hides no
 test('a value the address names is the user\'s, though a header or a cookie repeats it', () => {
   const { collect } = require('../lib/context');
   const url = 'http://billing.internal/x';
-  const sent = collect({ query: { url }, path: '/', headers: { referer: url, cookie: `a=${url}`, 'x-tenant': 'acme' } });
-  assert.deepEqual([...sent.headerValues], ['acme']);
+  const sent = collect({ query: { url }, path: '/', headers: { referer: url, cookie: `a=${url}`, 'x-tenant': 'Acme' } });
+  assert.deepEqual([...sent.headerValues], ['Acme', 'acme']);
   const late = collect({ path: '/', headers: { referer: url } });
   assert.ok(late.headerValues.has(url));
   late.merge(collect({ body: { url } }));
