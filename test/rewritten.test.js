@@ -1,0 +1,83 @@
+'use strict';
+// The app splits, decodes, tidies or changes the case of a value before it glues it into a statement or a command.
+// The same cases as wiqa-python/tests/test_rewritten.py.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { RequestInputs, run } = require('../lib/context');
+const sql = require('../lib/guards/sql');
+
+function within(strings, fn) {
+  const inputs = new RequestInputs();
+  inputs.strings = strings;
+  const found = [];
+  inputs.report = (f) => found.push(f);
+  run(inputs, () => fn(inputs));
+  return found;
+}
+
+const ATTACK = "x' or '1'='1";
+const REWRITTEN = [
+  ['upper case', ATTACK, ATTACK.toUpperCase()],
+  ['a capital first', ATTACK, "X' or '1'='1"],
+  ['one item of a list', `red, ${ATTACK} ,blue`, ATTACK],
+  ['one line', `a\n${ATTACK}\nb`, ATTACK],
+  ['one word', "red x'or'1'='1 blue", "x'or'1'='1"],
+  ['single spaces', "x'   or  '1'='1", ATTACK],
+  ['no spaces', ATTACK, "x'or'1'='1"],
+  ['no tags', "x' o<b>r '1'='1", ATTACK],
+  ['decoded once more', 'x%27 or %271%27=%271', ATTACK],
+  ['decoded twice more', 'x%2527 or %25271%2527=%25271', ATTACK],
+  ['read as HTML', 'x&#39; or &#x27;1&apos;=&#39;1', ATTACK],
+  ['escaped for another server', ATTACK, "x\\' or \\'1\\'=\\'1"],
+  ['upper case, not ASCII', `é${ATTACK}`, `É${ATTACK.toUpperCase()}`],
+];
+for (const [name, sent, used] of REWRITTEN) {
+  test(`a value the app rewrote is still the user's: ${name}`, () => {
+    const found = within([sent], () => sql.check(`SELECT * FROM users WHERE name = '${used}'`, 'postgresql'));
+    assert.equal(found[0]?.kind, 'sql-injection');
+  });
+}
+
+test('a rewritten attack is not learned as a statement of the app', () => {
+  const statement = "SELECT id FROM learned WHERE name = 'x' or '2'='2'";
+  within(["a,x' or '2'='2"], () => sql.check(statement, 'sqlite'));
+  assert.equal(within(["x' or '2'='2"], () => sql.check(statement, 'sqlite')).length, 1);
+});
+
+const ORDINARY = [
+  ['red, or blue', "SELECT * FROM a WHERE x = 1 OR y = 2 AND name = 'red, or blue'"],
+  ["the 'active' ones", "SELECT * FROM a1 WHERE state = 'active' AND q = $1"],
+  ['count(*) of rows, please', 'SELECT COUNT(*) FROM a2'],
+  ['2024-01-01, 2024-02-01', "SELECT * FROM a3 WHERE day BETWEEN '2024-01-01' AND '2024-02-01'"],
+  ['ORDER', 'select * from a4 order by id'],
+  ["o'brien", "SELECT * FROM a5 WHERE name = 'O''BRIEN'"],
+  ['https://shop.test/orders?tab=all&id=5',
+    "SELECT * FROM b1 WHERE id=5"],
+  ["the 'new arrivals' section",
+    "SELECT * FROM b2 WHERE state = 'new'"],
+  ["I love my dogs' toys",
+    "SELECT * FROM b3 WHERE category = 'dogs'"],
+  ['is not null',
+    "SELECT * FROM b4 WHERE deleted IS NOT NULL"],
+  ['great shoes, limit 10',
+    "SELECT * FROM b5 LIMIT 10"],
+  ['30.04, 31.23',
+    "INSERT INTO b6 VALUES (30.04,31.23)"],
+  ['name, price',
+    "INSERT INTO b7 (name,price) VALUES ($1,$2)"],
+  ['<p>-</p>',
+    "SELECT data->>'x' FROM b8"],
+  ['a=b; c=d', "SELECT * FROM a6 WHERE a=1 AND note = 'a=b; c=d'"],
+];
+for (const [sent, statement] of ORDINARY) {
+  test(`ordinary text that shares its words with the statement passes: ${sent}`, () => {
+    assert.deepEqual(within([sent], () => sql.check(statement, 'postgresql')), []);
+  });
+}
+
+test('a long request does not make its statements slow', () => {
+  const many = Array.from({ length: 50_000 }, (_, i) => `w${i}=x' or ${i}`).join(', ');
+  const started = performance.now();
+  within([many], () => { for (let i = 0; i < 50; i++) sql.check(`SELECT * FROM t WHERE id = $1 AND n = ${i}`, 'postgresql'); });
+  assert.ok(performance.now() - started < 4000, `${performance.now() - started} ms`);
+});
