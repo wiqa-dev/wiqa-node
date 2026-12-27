@@ -211,6 +211,7 @@ function makeRoutes() {
   const orders = new Orders();
   const routes = {
     'POST /login': (_q, body) => (body.password === 'right' ? [200, { ok: true }] : [401, { detail: 'wrong email or password' }]),
+    'POST /form': () => [400, { detail: 'check the form' }],
     'GET /me': () => [401, { detail: 'token expired' }],
     'GET /crash': () => [500, { error: 'db down', stack: new Error('db down').stack }],
     'GET /clean-error': () => [503, { detail: 'try again later' }],
@@ -355,6 +356,24 @@ for (const name of Object.keys(STARTERS)) {
       assert.equal((await call('POST', '/login', { json: { ...BAD, username: 'someone-new' } })).status, 429);
       assert.equal((await call('POST', '/login', { json: { email: 'sara@example.com', password: 'right' } })).status, 200);
     });
+  });
+
+  test(`${name}: a form sent again with the same password is no new guess, another password or code is`, async () => {
+    const signUp = { email: 'mona@example.com', password: 'Long-pass 1', phone: '1' };
+    const tries = async (options, count, bodyOf) => {
+      const statuses = [];
+      await withApp(name, { mode: 'block', loginLimit: 3, ...options }, async ({ call }) => {
+        for (let i = 0; i < count; i += 1) statuses.push((await call('POST', '/form', { json: bodyOf(i) })).status);
+      });
+      return statuses.filter((status) => status === 400).length;
+    };
+    assert.equal(await tries({}, 8, (i) => ({ ...signUp, phone: `0100123${1000 + i}` })), 8, 'the phone is being corrected');
+    assert.equal(await tries({}, 20, (i) => ({ ...signUp, phone: `0100123${1000 + i}` })), 12, 'the address still has its limit');
+    assert.equal(await tries({}, 8, (i) => ({ ...signUp, password: `guess ${i}` })), 3);
+    assert.equal(await tries({}, 8, (i) => ({ ...signUp, code: `x${i}` })), 3, 'a second step');
+    assert.equal(await tries({}, 8, (i) => ({ ...signUp, step: 1000 + i })), 3, 'a second step under another name');
+    assert.equal(await tries({}, 20, (i) => ({ ...signUp, email: `u${i}@example.com` })), 12, 'one password on many accounts');
+    assert.equal(await tries({ paths: { '/form': ['brute-force'] } }, 20, (i) => ({ ...signUp, password: `weak ${i}` })), 20);
   });
 
   test(`${name}: leaky 5xx pages are replaced in block mode, clean ones pass`, async () => {

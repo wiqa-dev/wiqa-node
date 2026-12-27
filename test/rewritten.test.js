@@ -30,6 +30,18 @@ const REWRITTEN = [
   ['read as HTML', 'x&#39; or &#x27;1&apos;=&#39;1', ATTACK],
   ['escaped for another server', ATTACK, "x\\' or \\'1\\'=\\'1"],
   ['upper case, not ASCII', `é${ATTACK}`, `É${ATTACK.toUpperCase()}`],
+  ['another alef', "\u0623\u062d\u0645\u062f' or '1'='1", "\u0627\u062d\u0645\u062f' or '1'='1"],
+  ['other Arabic letters in the attack too', "x' or '\u0623\u0649\u0629'='\u0627", "x' or '\u0627\u064a\u0647'='\u0627"],
+  ['no Arabic vowels', "\u0645\u064f\u062d' or '\u0645\u064f'='\u0645", "\u0645\u062d' or '\u0645'='\u0645"],
+  ['Arabic digits as Latin ones', "x' or \u0661=\u0661", "x' or 1=1"],
+  ['full width signs as usual ones', "x\uff07 or \uff11=1", "x' or 1=1"],
+  ['a curly quote as a straight one', "x\u2019 or 1=1", "x' or 1=1"],
+  ['no accents', "jos\u00e9' or '\u00e9'='e", "jose' or 'e'='e"],
+  ['another name before it', "a.b_c' or 1=1", "a b c' or 1=1"],
+  ['no zeros in front', "0100' or 1=1", "100' or 1=1"],
+  ['cut at a length', "x' or 1=1 or 'abc'='abcdefgh", "x' or 1=1 or 'abc'='"],
+  ['cut after a comment', "x' or 1=1 -- and more", "x' or 1=1 -- an"],
+  ['turned around', " -- 1=1 ro 'x", "x' or 1=1 -- "],
 ];
 for (const [name, sent, used] of REWRITTEN) {
   test(`a value the app rewrote is still the user's: ${name}`, () => {
