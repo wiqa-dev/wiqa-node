@@ -372,6 +372,8 @@ for (const name of Object.keys(STARTERS)) {
     assert.equal(await tries({}, 8, (i) => ({ ...signUp, password: `guess ${i}` })), 3);
     assert.equal(await tries({}, 8, (i) => ({ ...signUp, code: `x${i}` })), 3, 'a second step');
     assert.equal(await tries({}, 8, (i) => ({ ...signUp, step: 1000 + i })), 3, 'a second step under another name');
+    assert.equal(await tries({}, 8, (i) => ({ ...signUp, postalCode: `${11000 + i}` })), 8, 'the postal code is being corrected');
+    assert.equal(await tries({}, 8, (i) => ({ ...signUp, phone_code: 1000 + i })), 3, 'a code sent to the phone');
     assert.equal(await tries({}, 20, (i) => ({ ...signUp, email: `u${i}@example.com` })), 12, 'one password on many accounts');
     assert.equal(await tries({ paths: { '/form': ['brute-force'] } }, 20, (i) => ({ ...signUp, password: `weak ${i}` })), 20);
   });
