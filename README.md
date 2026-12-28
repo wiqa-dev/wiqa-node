@@ -213,20 +213,16 @@ Before a `SELECT`, `UPDATE` or `DELETE` that names that table's records by an id
 
 What counts as user input: query and form fields, JSON at any depth (also JSON or base64 sent inside a value), path segments, cookies, `User-Agent`, `Referer` and custom `X-*` headers, multipart fields and file names. For SQL and shell commands a value is also looked for as an app may have changed it first: in capitals, one item or one word of it, decoded once more, without tags or with other spaces. Values are kept whole: padding a request with thousands of values or a very long value does not hide a payload, and a request too large or too deep to inspect whole (over 8 MB of text, 256 levels, or a fetch-handler body over `maxBody`) is reported as `oversized-input` and refused in block mode. A body parsed after wiqa ran (wiqa mounted before `express.json()`, or multer on a route) is still read when a query, command, file or connection is made. Redirects followed by `fetch` are checked hop by hop.
 
-Not covered:
+## Limits
 
-- A value the app changes in a way of its own before it goes into raw SQL or a command: letters after the first quote replaced by others, or the text cut at an uncommon length. Common changes are looked for: Arabic letters, vowels and digits made alike, accents removed, full width signs, another name before the quote, common lengths, the text reversed. Bind the parameters there; bound values need none of this.
-- A text that repeats, sign for sign, a part of the statement that could be an attack by itself (`price < 5 or stock = 0` in a search whose own SQL holds those words): it is refused, bound or not, because Wiqa cannot tell who wrote it.
-- Sorting by a plain column the visitor names (`sort=name,price`): that is what the page is for, so list the columns you allow.
-- Prisma on MongoDB, or with its own query engine (Prisma 6 and older without a driver adapter), when the client is not wrapped with `wiqa.prisma(client)`: there is no driver under it to watch.
-- Ownership of records that only decide which other rows are returned (`WHERE order_id IN (SELECT id FROM orders WHERE id = ?)`), and of those an aggregate reaches after its first `$match`. A condition on another joined table that rows have to meet (`JOIN members m ON m.order_id = o.id AND m.user_id = ?`) counts as the app's own check when its column has the owner's name. A record is named by `=`, `IN`, `= ANY` or `BETWEEN` (its two ends), also in an arm of an `OR` and with a `CAST` around the id. `LIKE`, `<`, `>` and anything worked out from the id (`id + 0`) are not read, so filter by the owner there.
-- A text without spaces that is a regular expression with a nested quantifier (`(a+)+`) is refused in block mode wherever it is sent, a comment on a programming forum included. Inside a sentence it passes.
-- The user's text that is only an internal address (`127.0.0.1`), while the same request makes the app call a service on that address: the call is refused, unless you list the service in `internalHosts`. A sentence that quotes a full URL on another port (`it fails at http://127.0.0.1:3000/x`) passes.
-- A listener on one `EventEmitter` that all requests share: Node runs it in the context of the code that emits, so what it does is not tied to the request that listened. A job that a request starts and that goes on after the answer is still judged with what that request sent.
-- `jose` when the app is bundled into one file.
-- An upload whose text needs the file's meaning to be judged (a macro inside an Office file, a crafted font): Wiqa is not an antivirus.
-- DEBUG-style settings (Node has no single flag; leaked stack traces are caught instead).
-- General rate limiting (requests per minute): Wiqa bans repeat attackers (`banAfter`) and locks password guessing (`loginLimit`), but it does not count ordinary traffic; use your proxy or `express-rate-limit` for that.
+- A column the visitor names in `ORDER BY` passes. Allow only the columns you mean.
+- Text that your own code changes in an unusual way before it goes into raw SQL can be missed. Bind your parameters.
+- Prisma with its own engine, or on MongoDB, is watched only through `wiqa.prisma(client)`.
+- Someone else's record is found by its id. A record that is only a condition for other rows is not judged, so filter by the owner there.
+- A value that is only a nested regular expression (`(a+)+`), or only an internal address your app calls in the same request, is refused.
+- It is no antivirus and no general rate limiter, and it does not replace fixing the code.
+
+Each of these in detail, and the rarer ones: [LIMITS.md](https://github.com/wiqa-dev/wiqa-node/blob/main/LIMITS.md).
 
 ## بالعربي
 
