@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const nodePath = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { RequestInputs, run } = require('../lib/context');
 const engine = require('../lib/engine');
 const sql = require('../lib/guards/sql');
@@ -100,6 +101,19 @@ test('path.join that normalised the climb away is still caught', () => {
   for (const user of ['../../etc/passwd', '..%2f..%2fetc%2fpasswd', '..\\..\\windows\\win.ini']) {
     const target = nodePath.join('/app/uploads', decodeURIComponent(user).replaceAll('\\', '/'));
     assert.equal(within([user], () => filePath.check(target))[0]?.detail, 'dot-dot', user);
+  }
+});
+
+test('a file named as an address is caught: fs takes URL objects', () => {
+  const own = nodePath.resolve('/srv/app/secret.txt');
+  const address = pathToFileURL(own).href;
+  for (const user of [address, address.replace('file', 'FILE'), ` ${address} `, address.replace('file:', 'fi\tle:'), address.replace('file:///', 'file://localhost/'),
+    address.replace('file:///', 'file:/'), address.replace('secret', '%73ecret'), `${address}#part`, `${address}?x=1`, address.replace('/secret', '/a/../secret')]) {
+    assert.equal(within([user], () => filePath.check(new URL(user)))[0]?.detail, 'absolute-path', user);
+  }
+  for (const user of [pathToFileURL(nodePath.resolve('/srv/other.txt')).href, 'file:', 'file:///', 'file: the report', 'secret.txt', 'https://example.com/secret.txt']) {
+    assert.deepEqual(within([user], () => filePath.check(new URL(address))), [], user);
+    assert.deepEqual(within([user], () => filePath.check(own)), [], user);
   }
 });
 
