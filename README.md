@@ -244,7 +244,7 @@ app.use(wiqa.express({ mode: 'monitor' }));   // راقب الأول، ولما 
 
 ## Tests
 
-`npm test` runs 563 tests. On top of them, before each release:
+`npm test` runs 583 tests. On top of them, before each release:
 
 - the real `pg`, `mysql2` and `mongodb` drivers against real PostgreSQL, MySQL and MongoDB servers, and real Prisma 6 with its own engine on MongoDB and SQLite;
 - the oldest and the newest supported version of the main frameworks and drivers, in off, monitor and block mode (`node test/versions/run.js`);
