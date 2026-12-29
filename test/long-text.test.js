@@ -128,3 +128,19 @@ test('the engine answers at once whatever the shape and the number of the values
   for (let n = 0; n < 20_000; n++) nested = { variables: nested };
   quick('nested variables', () => isLoginAttempt(nested));
 });
+
+test('text read back is judged again when there is more of it, and a long article does not hold a page', () => {
+  const { RequestInputs, run } = require('../lib/context');
+  const { absorb } = require('../lib/stored');
+  const { check } = require('../lib/guards/sql');
+  const inputs = new RequestInputs('/a');
+  inputs.mode = 'block';
+  const sql = "SELECT * FROM notes WHERE author = 'x' OR 1=1 -- '";
+  run(inputs, () => {
+    absorb(inputs, [{ note: "Today's stock; the dog's item is 'new' and good. ".repeat(4000) }]);
+    quick('statements after a long article', () => { for (let i = 0; i < 100; i++) check('SELECT * FROM p WHERE id > ?', 'sqlite'); });
+    check(sql, 'sqlite'); // it passes, for nothing that was read back stands in it
+    absorb(inputs, [{ name: "x' OR 1=1 -- " }]);
+    assert.throws(() => check(sql, 'sqlite'), { name: 'WiqaBlocked' });
+  });
+});
