@@ -198,3 +198,12 @@ test('a statement that passed is let through without reading the request only wh
   assert.ok(ask('shoes', [{ name: "' OR '1'='1" }]).stopped, 'read back from the database');
   for (const value of ["' OR '1'='1", 'JyBPUiAnMSc9JzE=', "%27 OR '1'='1", '{"a": "\' OR \'1\'=\'1"}']) assert.ok(ask(value).stopped, value);
 });
+
+test('what is read late is what was sent: a header given twice is copied, and padding that trim() takes off hides nothing', () => {
+  const headers = { 'x-tenant': ['before'] };
+  const inputs = context.lazily({ path: '/', headers });
+  headers['x-tenant'][0] = 'after';
+  assert.ok(inputs.headerValues.has('before') && !inputs.headerValues.has('after'));
+  for (const text of ['\ufeffabc', 'a'.repeat(1001)]) assert.equal(context.lazily({ path: '/', body: { a: text } }).unreadEssence(), null);
+  assert.ok(context.lazily({ path: '/', body: { a: 'shoes' } }).unreadEssence());
+});

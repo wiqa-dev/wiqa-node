@@ -11,7 +11,7 @@ db.executemany('INSERT INTO p VALUES (?,?,?)', [(i, f'منتج رقم {i}', "و�
 PY
 echo '{"name":"منتج رقم 7","phone":"0100","address":"شارع التحرير، الدور 3","note":"من فضلك '"'بسرعة'"'","items":[{"id":3,"qty":2},{"id":9,"qty":1}]}' > order.json
 node --version
-for round in 1 2; do for mode in none require ends guard begin keep run full published; do
+for round in 1 2; do for mode in none begin run run+guard run+keep run+ends run+upload full published; do
   dir=$lib; [ $mode = published ] && dir=$work/node_modules/wiqa
   MODE=${mode/published/full} WIQA_DIR=$dir DB=$work/shop.db WIQA_SINGLE_PROCESS=1 node --no-warnings app.js 18098 & pid=$!
   sleep 1
