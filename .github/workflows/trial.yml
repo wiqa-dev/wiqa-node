@@ -1,0 +1,26 @@
+name: trial
+
+on:
+  push:
+    branches: [trial]
+
+permissions:
+  contents: read
+
+jobs:
+  trial:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix: {again: [1, 2, 3]}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: lib}
+      - uses: actions/checkout@v4
+        with: {ref: v0.7.0, path: old}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - uses: actions/cache@v4
+        with: {path: ~/.cargo/bin/oha, key: oha-linux}
+      - run: command -v ~/.cargo/bin/oha || cargo install --locked oha
+      - run: bash lib/.github/burst/burst.sh node lib old
