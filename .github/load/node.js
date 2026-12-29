@@ -15,7 +15,10 @@ if (cluster.isPrimary && process.env.WIQA_SINGLE_PROCESS !== '1') {
   const db = new DatabaseSync(process.env.DB);
   const app = express();
   app.use(express.json());
-  if (mode !== 'none') {
+  if (mode === 'als') { // what telling requests apart costs by itself: the least any such library adds
+    const storage = new (require('node:async_hooks').AsyncLocalStorage)();
+    app.use((_req, _res, next) => storage.run({}, next));
+  } else if (mode !== 'none') {
     const wiqa = require(process.env.WIQA_DIR);
     app.use(wiqa.express({ mode: 'block', logger: { warn() {}, error() {}, info() {} } }));
   }

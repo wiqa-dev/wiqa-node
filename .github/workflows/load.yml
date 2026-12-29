@@ -21,3 +21,15 @@ jobs:
       - run: command -v ~/.cargo/bin/oha || cargo install --locked oha
       - run: bash .github/load/profile.sh "$GITHUB_WORKSPACE"
       - run: bash .github/load/load.sh node "$GITHUB_WORKSPACE" "$RUNNER_TEMP/load-results"
+  floor:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix: {node: ['22', '24']}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '${{ matrix.node }}'}
+      - uses: actions/cache@v4
+        with: {path: ~/.cargo/bin/oha, key: oha-linux}
+      - run: command -v ~/.cargo/bin/oha || cargo install --locked oha
+      - run: bash .github/load/floor.sh "$GITHUB_WORKSPACE"

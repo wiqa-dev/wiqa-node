@@ -107,3 +107,30 @@ test('a long request does not make its statements slow', () => {
   within([many], () => { for (let i = 0; i < 50; i++) sql.check(`SELECT * FROM t WHERE id = $1 AND n = ${i}`, 'postgresql'); });
   assert.ok(performance.now() - started < 4000, `${performance.now() - started} ms`);
 });
+
+test('a statement judged a moment ago is judged again when more was sent or read back since', () => {
+  const { check } = require('../lib/guards/sql');
+  const { collect, run } = require('../lib/context');
+  const stored = require('../lib/stored');
+  const sql = "SELECT * FROM moments WHERE name = '' OR 1=1 --'";
+  const inputsOf = () => Object.assign(collect({ queryPairs: [['q', 'shoes']], path: '/' }), { mode: 'block' });
+
+  const late = inputsOf();
+  run(late, () => {
+    check(sql, 'sqlite');
+    late.lateBody = () => ({ name: "' OR 1=1 --" });
+    assert.throws(() => check(sql, 'sqlite'), { name: 'WiqaBlocked' });
+  });
+  const pushed = inputsOf();
+  run(pushed, () => {
+    check(sql, 'sqlite');
+    pushed.strings.push("' OR 1=1 --");
+    assert.throws(() => check(sql, 'sqlite'), { name: 'WiqaBlocked' });
+  });
+  const read = inputsOf();
+  run(read, () => {
+    check(sql, 'sqlite');
+    stored.absorb(read, [{ name: "' OR 1=1 --" }]);
+    assert.throws(() => check(sql, 'sqlite'), { name: 'WiqaBlocked' });
+  });
+});
