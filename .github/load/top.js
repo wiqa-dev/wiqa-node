@@ -1,0 +1,3 @@
+const fs = require('fs'); const d = process.argv[2]; const f = fs.readdirSync(d).map((x) => d + '/' + x).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+const p = JSON.parse(fs.readFileSync(f)); const by = {}; const n = new Map(p.nodes.map((x) => [x.id, x])); p.samples.forEach((s, i) => { const c = n.get(s).callFrame; const k = `${c.functionName || '(anon)'} ${c.url.split(/[\\/]/).slice(-2).join('/')}:${c.lineNumber + 1}`; by[k] = (by[k] || 0) + p.timeDeltas[i]; });
+const t = Object.values(by).reduce((a, b) => a + b); Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, +process.argv[3] || 30).forEach(([k, v]) => console.log((v / t * 100).toFixed(1).padStart(5) + '%', k));
