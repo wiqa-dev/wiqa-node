@@ -93,29 +93,77 @@ test('sqlite3: every way to read rows', { skip }, async () => {
   db.close(() => {});
 });
 
+const as7 = (id, work, mode = 'block') => {
+  const inputs = request([String(id)]);
+  inputs.idValues = new Set([String(id)]);
+  inputs.mode = mode;
+  return run(inputs, () => { wiqa.setUser(7); return work(id); });
+};
+
 test('sqlite3: whose a record is, asked for a prepared statement', { skip }, async () => {
   const sqlite3 = require('sqlite3');
   wiqa.ownedBy('orders', 'user_id', { sql: true });
   const db = new sqlite3.Database(':memory:');
   await called((cb) => db.exec('CREATE TABLE orders (id INT, user_id INT, n TEXT); INSERT INTO orders VALUES (1, 7, 1), (2, 8, 2)', cb));
-  const as7 = (id, work) => { const inputs = request([String(id)]); inputs.idValues = new Set([String(id)]); return run(inputs, () => { wiqa.setUser(7); return work(id); }); };
   const given = 'SELECT n FROM orders WHERE id = ?';
   const ways = {
     get: (id) => called((cb) => db.prepare(given).get(id, cb)).then((row) => row.n),
     all: (id) => called((cb) => db.prepare(given).all([id], cb)).then((rows) => rows[0].n),
     each: (id) => called((cb) => { let row; db.prepare(given).each(id, (error, one) => { row = one; }, (error) => cb(error, row)); }).then((row) => row.n),
+    'given to prepare()': (id) => called((cb) => db.prepare(given, id).get(cb)).then((row) => row.n),
+    'given to bind()': (id) => called((cb) => db.prepare(given).bind(id).get(cb)).then((row) => row.n),
+    'given to an earlier run': async (id) => { const statement = db.prepare(given); await run(request(), () => called((cb) => statement.get(id, cb))); return (await called((cb) => statement.all(cb)))[0].n; },
   };
   for (const [name, read] of Object.entries(ways)) {
     assert.equal(await as7(1, read), '1', name);
     await assert.rejects(as7(2, read), WiqaBlocked, name);
   }
   // nobody waits for run(), and finalize() stands right behind it
-  const change = (id) => { const statement = db.prepare("UPDATE orders SET n = 'new' WHERE id = ?"); assert.equal(statement.run(id), statement); return called((cb) => statement.finalize(cb)); };
+  const change = (id) => { const statement = db.prepare("UPDATE orders SET n = 'new' WHERE id = ?"); assert.equal(statement.run(id), statement); return called((cb) => assert.equal(statement.finalize(cb), db)); };
   await as7(1, change);
   await as7(2, change);
   assert.deepEqual((await called((cb) => db.all('SELECT n FROM orders ORDER BY id', cb))).map((row) => row.n), ['new', '2']);
   assert.equal(Object.hasOwn(db, 'emit'), false);
+  // statements of one connection keep their order, those that ask nothing too
+  for (const mode of ['monitor', 'block']) {
+    db.serialize();
+    const [write, read] = [db.prepare('UPDATE orders SET n = ? WHERE id = ?'), db.prepare('SELECT max(n) AS n FROM orders')];
+    const seen = await as7(1, (id) => called((cb) => { write.run(`x-${mode}`, id); read.get(cb); }), mode);
+    assert.equal(seen.n, `x-${mode}`);
+    await Promise.all([write, read].map((one) => called((cb) => one.finalize(cb))));
+  }
   db.close(() => {});
+});
+
+test('better-sqlite3: whose a record is, asked for a value given to bind()', { skip }, async () => {
+  const Database = require('better-sqlite3');
+  wiqa.ownedBy('orders', 'user_id', { sql: true });
+  const db = new Database(':memory:');
+  db.exec('CREATE TABLE orders (id INT, user_id INT, n TEXT); INSERT INTO orders VALUES (1, 7, 1), (2, 8, 2)');
+  const read = (id) => db.prepare('SELECT n FROM orders WHERE id = ?').bind(id).get().n;
+  assert.equal(as7(1, read), '1');
+  assert.throws(() => as7(2, read), WiqaBlocked);
+  db.close();
+});
+
+test('mysql2: whose a record is, asked for a prepared statement', { skip }, async () => {
+  const db = require('mysql2').createConnection(MY);
+  const promised = await require('mysql2/promise').createConnection(MY);
+  wiqa.ownedBy('orders', 'user_id', { sql: true });
+  for (const sql of ['DROP TABLE IF EXISTS orders', 'CREATE TABLE orders (id INT, user_id INT, n VARCHAR(20))', "INSERT INTO orders VALUES (1, 7, '1'), (2, 8, '2')"]) await called((cb) => db.query(sql, cb));
+  const given = 'SELECT n FROM orders WHERE id = ?';
+  const ways = {
+    callback: async (id) => { const s = await called((cb) => db.prepare(given, cb)); return (await called((cb) => s.execute([id], cb)))[0].n; },
+    event: async (id) => { const s = await called((cb) => db.prepare(given, cb)); return new Promise((resolve, reject) => { s.execute([id]).on('result', (row) => resolve(row.n)).on('error', reject); }); },
+    promise: async (id) => (await (await promised.prepare(given)).execute([id]))[0][0].n,
+    'closed right behind it': async (id) => { const s = await called((cb) => db.prepare(given, cb)); const answer = called((cb) => s.execute([id], cb)); s.close(); return (await answer)[0].n; },
+  };
+  for (const [name, read] of Object.entries(ways)) {
+    assert.equal(await as7(1, read), '1', name);
+    await assert.rejects(as7(2, read), WiqaBlocked, name);
+  }
+  await called((cb) => db.query('DROP TABLE orders', cb));
+  db.destroy(); promised.destroy();
 });
 
 test('pg keeps the rows of a Query the app gave no listener', () => {

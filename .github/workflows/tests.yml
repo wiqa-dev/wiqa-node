@@ -50,8 +50,9 @@ jobs:
         with:
           node-version: "24"
       - run: npm ci
-      - run: npm install --no-save sequelize pg-hstore knex mongoose pg-cursor pg-query-stream sqlite3
+      - run: npm install --no-save sequelize pg-hstore knex mongoose pg-cursor pg-query-stream sqlite3 better-sqlite3
       - run: cd node_modules/sqlite3 && npx --yes prebuild-install -r napi
+      - run: cd node_modules/better-sqlite3 && npx --yes prebuild-install
       - run: node --test --test-force-exit test/databases.test.js test/read-back.test.js
       # the real libxmljs2 (native; npm does not run install scripts by itself)
       - run: npm install --no-save libxmljs2
