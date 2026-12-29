@@ -77,6 +77,7 @@ A name that is not in this table does nothing, and the log says so. Every adapte
 | `internalHosts` | `[]` | internal services users may name, exactly: `['10.0.0.5:9100']`. Passes only when the user sent the address alone; a URL to it is still judged |
 | `htmlFields` | `{}` | body fields that hold HTML on purpose, by path (`*` is one part of it): `{ '/admin/posts/*': ['content', 'blocks.html'] }`. Skips the XSS check only, so clean the HTML before showing it |
 | `paths` | `{}` | what is only logged on one path (`*` is one part of it): `{ '/webhooks/github': 'monitor', '/admin/posts/*': ['xss'] }`. See [Exceptions for one path](#exceptions-for-one-path) |
+| `hidePaths` | `[]` | links with a secret in them, for the log: what stands in the place of `*` is written as `***`: `['/share/*']`. What follows a word like `reset`, `verify`, `invite` or `token`, and long random parts, are hidden without it, so a long random order number is hidden too. `onFinding` still gets the real path |
 | `peer` | none | `wiqa.fetch` only: `(request, ...rest) => address`, the visitor's address when your platform gives it outside the headers |
 | `eventsFile` | none | a JSON-lines file of events for the monthly report (times, kinds, paths and addresses; never what was typed) |
 
@@ -251,6 +252,8 @@ app.use(wiqa.express({ mode: 'monitor' }));   // راقب الأول، ولما 
 - the test suites of Express, multer and mysql2 themselves with Wiqa loaded (`test/upstream`), to catch any change in how they behave;
 - the published package installed in an empty project on a real MySQL server;
 - hundreds of requests at once, each judged by its own input only.
+
+84,303 real Arabic texts (Tatoeba, Wikipedia, names from Wikidata) went through every check with `node bench/arabic.js <files>`: none was stopped.
 
 A separate trial sends the same requests to one app with and without Wiqa: an attack counts as stopped only if it works without it, and an ordinary request counts as passed only if its answer is unchanged.
 

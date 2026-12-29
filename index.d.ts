@@ -35,6 +35,8 @@ export interface Options {
   htmlFields?: Record<string, string[]>;
   /** Paths where Wiqa only logs: everything ('monitor') or the named checks. '*' is one part of the path. */
   paths?: Record<string, 'monitor' | string[]>;
+  /** Paths with a secret in them, for the log: what stands in the place of '*' is written as ***. ['/share/*'] */
+  hidePaths?: string[];
 }
 
 export interface Upload {
