@@ -14,11 +14,11 @@ It flags user input only when it reaches a dangerous call **in a dangerous shape
 
 The checks run in the Wiqa engine, written in Rust and compiled to WebAssembly (`wasm/wiqa_engine.wasm`, ~300 KB, no native build). This package hooks the calls and the frameworks.
 
-### New in 0.5
+### New in 0.7
 
-- `paths`: one path can be watched only (`'monitor'`), or spared one check, while the rest of the app stays in `block`.
-- Someone else's record is caught when the statement names it through `OR`, `BETWEEN` or a `CAST` too.
-- SQL is read by the rules of the server it goes to: a backslash inside `"..."` on MySQL, `E'...'` and `#>>` on PostgreSQL. Text could hide behind these before.
+- Secrets in links stay out of the log: a password reset, an email confirmation or an invite link is written as `/reset/***`. Name links of your own in `hidePaths`.
+- A false alarm is gone: a visitor who typed just `order` or `from` was refused in block mode when a statement had a bound value named `:order_id` or `:from`.
+- Rows of a statement prepared when the server starts, or read with `iterate()`, are watched too: a dangerous text stored in one of them and glued into a later statement is caught.
 
 **Updating:** `npm install wiqa` keeps an older 0.x version that package.json already names. Use `npm install wiqa@latest`, then restart the app. Your code stays as it is. All changes: [releases](https://github.com/wiqa-dev/wiqa-node/releases).
 
@@ -240,6 +240,7 @@ app.use(wiqa.express({ mode: 'monitor' }));   // راقب الأول، ولما 
 - **المستخدم المحظور** بياخد 403 ومعاها رقم مرجع، والتفاصيل في اللوج عندك بس.
 - **التقرير الشهري بالعربي**: شغّل `eventsFile: '/var/log/wiqa/events.jsonl'`، وآخر الشهر اكتب `npx wiqa report /var/log/wiqa/events.jsonl --month 2026-12 --site "اسم موقعك" -o report.html` من فولدر التطبيق. هتطلعلك صفحة واحدة تبعتها لصاحب الموقع.
 - **بيانات حد تاني** (IDOR): قولها مين المستخدم بـ `wiqa.setUser(user.id)` ومين صاحب السجل بـ `wiqa.ownedBy('orders', 'owner_id', { sql: true })`. وبتمسكها كمان لو الأوردر جه عن طريق JOIN أو subquery. من غير `setUser` الفحص ده مش بيشتغل.
+- **أسرار اللينكات**: لينك زي تغيير الباسورد بيتكتب في اللوج `/reset/***`. ولو عندك لينكات خاصة فيها سر، سمّيها في `hidePaths`.
 - **التحديث**: `npm install wiqa@latest` وبعدها restart. من غير `@latest` ممكن تفضل على النسخة القديمة. والكود بتاعك مش بيتغير فيه حاجة.
 - **مش بتعمل** حد لعدد الطلبات العادي في الدقيقة (rate limit): ده شغل الـ proxy أو `express-rate-limit`.
 
