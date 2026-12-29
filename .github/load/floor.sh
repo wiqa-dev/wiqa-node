@@ -11,9 +11,10 @@ db.executemany('INSERT INTO p VALUES (?,?,?)', [(i, f'منتج رقم {i}', "و�
 PY
 echo '{"name":"منتج رقم 7","phone":"0100","address":"شارع التحرير، الدور 3","note":"من فضلك '"'بسرعة'"'","items":[{"id":3,"qty":2},{"id":9,"qty":1}]}' > order.json
 node --version
-for round in 1 2; do for mode in none begin run run+guard run+keep run+ends run+upload full published; do
+for round in 1 2; do for mode in none als begin run full frame nframe published; do
   dir=$lib; [ $mode = published ] && dir=$work/node_modules/wiqa
-  MODE=${mode/published/full} WIQA_DIR=$dir DB=$work/shop.db WIQA_SINGLE_PROCESS=1 node --no-warnings app.js 18098 & pid=$!
+  flag=; case $mode in frame|nframe) node --experimental-async-context-frame -e 0 2>/dev/null && flag=--experimental-async-context-frame;; esac
+  m=${mode/published/full}; MODE=${m/nframe/none} WIQA_DIR=$dir DB=$work/shop.db WIQA_SINGLE_PROCESS=1 node --no-warnings $flag app.js 18098 & pid=$!
   sleep 1
   echo "$mode $(oha --no-tui -z 5s -c 1 -m POST -T application/json -D order.json 'http://127.0.0.1:18098/order?n=5' | grep -E '50.00%')"
   kill -TERM $pid; wait $pid || true

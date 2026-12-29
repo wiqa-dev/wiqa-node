@@ -16,6 +16,7 @@ if(mode!=='none'){const wiqa=require(process.env.WIQA_DIR);const quiet={warn(){}
  if(mode==='run+keep')both((q,s,v)=>bd.keepContext(q,v.inputs,ctx.run,()=>{}));
  if(mode==='run+ends')both((q,s,v)=>{s.once('finish',()=>v.finish(200));s.once('close',()=>{})});
  if(mode==='run+upload')both((q,s,v)=>bd.watchUpload(q,s,v.inputs,()=>{}));
- if(mode==='full')app.use(mw);}
+ if(mode==='als')app.use((q,s,n)=>ctx.run({mode:'block'},()=>n()));
+ if(mode==='full'||mode==='frame')app.use(mw);}
 app.post('/order',(req,res)=>{const b=req.body,out=[];for(let i=0;i<5;i++)out.push(db.prepare('SELECT * FROM p WHERE name = ? OR id = ?').all(b.name,b.items[i%2].id).length);res.json({out})});
 app.listen(process.argv[2],'127.0.0.1');
