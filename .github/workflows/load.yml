@@ -17,7 +17,4 @@ jobs:
         with:
           node-version: '22'
       - run: cargo install --locked oha
-      - run: bash .github/load/load.sh node "$GITHUB_WORKSPACE" "$RUNNER_TEMP/load-results"
-      - name: Add results to summary
-        if: always()
-        run: if [ -f "$RUNNER_TEMP/load-results/node-load.md" ]; then cat "$RUNNER_TEMP/load-results/node-load.md" >> "$GITHUB_STEP_SUMMARY"; fi
+      - run: bash .github/load/tail.sh "$GITHUB_WORKSPACE"
