@@ -2,7 +2,7 @@ name: tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, safer-faster]
   pull_request:
   workflow_call: # publish.yml runs all of this before a release
 
