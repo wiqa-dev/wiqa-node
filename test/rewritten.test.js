@@ -107,3 +107,81 @@ test('a long request does not make its statements slow', () => {
   within([many], () => { for (let i = 0; i < 50; i++) sql.check(`SELECT * FROM t WHERE id = $1 AND n = ${i}`, 'postgresql'); });
   assert.ok(performance.now() - started < 4000, `${performance.now() - started} ms`);
 });
+
+test('a statement judged a moment ago is judged again when more was sent or read back since', () => {
+  const { check } = require('../lib/guards/sql');
+  const { collect, run } = require('../lib/context');
+  const stored = require('../lib/stored');
+  const sql = "SELECT * FROM moments WHERE name = '' OR 1=1 --'";
+  const inputsOf = () => Object.assign(collect({ queryPairs: [['q', 'shoes']], path: '/' }), { mode: 'block' });
+
+  const late = inputsOf();
+  run(late, () => {
+    check(sql, 'sqlite');
+    late.lateBody = () => ({ name: "' OR 1=1 --" });
+    assert.throws(() => check(sql, 'sqlite'), { name: 'WiqaBlocked' });
+  });
+  const pushed = inputsOf();
+  run(pushed, () => {
+    check(sql, 'sqlite');
+    pushed.strings.push("' OR 1=1 --");
+    assert.throws(() => check(sql, 'sqlite'), { name: 'WiqaBlocked' });
+  });
+  const read = inputsOf();
+  run(read, () => {
+    check(sql, 'sqlite');
+    stored.absorb(read, [{ name: "' OR 1=1 --" }]);
+    assert.throws(() => check(sql, 'sqlite'), { name: 'WiqaBlocked' });
+  });
+});
+
+test('text read back is kept whichever way the statement was made and read', (t) => {
+  const sqlite = process.getBuiltinModule?.('node:sqlite');
+  if (!sqlite) { t.skip('no node:sqlite'); return; }
+  require('..').express({ mode: 'block', logger: { warn() {}, error() {}, info() {} } });
+  const { collect, run } = require('../lib/context');
+  const db = new sqlite.DatabaseSync(':memory:');
+  db.exec("CREATE TABLE u (id INTEGER, name TEXT); INSERT INTO u VALUES (1, 'x'' OR 1=1 --')");
+  const early = db.prepare('SELECT name FROM u'); // at startup, before any request
+  const attack = "SELECT * FROM u WHERE name = 'x' OR 1=1 --'";
+  const ways = { startup: () => early.all(), 'startup, one row': () => early.get(), iterate: () => [...early.iterate()] };
+  for (const [name, read] of Object.entries(ways)) {
+    const inputs = Object.assign(collect({ queryPairs: [['q', 'shoes']], path: '/' }), { mode: 'block' });
+    run(inputs, () => {
+      assert.equal(name === 'startup, one row' ? read().name : read()[0].name, "x' OR 1=1 --", name);
+      assert.throws(() => db.exec(attack), { name: 'WiqaBlocked' }, name);
+    });
+  }
+  // the same statement in two requests: what one read is nothing to the other
+  const other = Object.assign(collect({ queryPairs: [], path: '/' }), { mode: 'block' });
+  run(other, () => assert.doesNotThrow(() => db.exec(attack)));
+});
+
+test('a statement with no place for an attack does not hide a body that came late', () => {
+  const { check } = require('../lib/guards/sql');
+  const { collect, run } = require('../lib/context');
+  const plain = 'SELECT * FROM late_bodies WHERE id = ?';
+  for (let i = 0; i < 2; i++) run(collect({ path: '/' }), () => check(plain, 'sqlite'));
+  const inputs = Object.assign(collect({ path: '/' }), { mode: 'block' });
+  run(inputs, () => {
+    inputs.lateBody = () => ({ name: "' OR 1=1 --" });
+    check(plain, 'sqlite');
+    assert.throws(() => check("SELECT * FROM t WHERE name = '' OR 1=1 --'", 'sqlite'), { name: 'WiqaBlocked' });
+  });
+});
+
+test('a tracer that gives each statement methods of its own does not hide its rows', (t) => {
+  if (!process.getBuiltinModule?.('node:sqlite')) { t.skip('no node:sqlite'); return; }
+  const code = `
+    const { DatabaseSync } = require('node:sqlite'), { prepare } = DatabaseSync.prototype;
+    DatabaseSync.prototype.prepare = function (...a) { const s = prepare.apply(this, a), { all } = s; s.all = function (...x) { return all.apply(this, x); }; return s; };
+    require('.');
+    const { collect, run } = require('./lib/context'), db = new DatabaseSync(':memory:');
+    db.exec("CREATE TABLE u (id INTEGER, name TEXT); INSERT INTO u VALUES (1, 'x'' OR 1=1 --')");
+    run(Object.assign(collect({}), { mode: 'block' }), () => {
+      db.prepare('SELECT name FROM u').all();
+      try { db.exec("SELECT * FROM u WHERE name = 'x' OR 1=1 --'"); console.log('passed'); } catch (e) { console.log(e.name); }
+    });`;
+  const child = require('node:child_process').spawnSync(process.execPath, ['--no-warnings', '-e', code], { cwd: require('node:path').join(__dirname, '..'), encoding: 'utf8' });
+  assert.equal(child.stdout.trim(), 'WiqaBlocked', child.stderr);
+});

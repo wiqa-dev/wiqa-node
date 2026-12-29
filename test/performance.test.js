@@ -163,3 +163,55 @@ test('a first read that fails leaves the request unread, never empty', () => {
   inputs._facts.queryPairs = pairs;
   assert.ok(inputs.strings.includes('hello'));
 });
+
+test('a short body is read late from a copy: what the app changes or takes out of it was sent all the same', () => {
+  const body = JSON.parse('{"name":"x\' OR 1=1 --","password":"hunter22","__proto__":{"order_id":77},"items":[{"id":3}]}');
+  const inputs = context.lazily({ body, path: '/' });
+  assert.ok(inputs._facts, 'left unread');
+  delete body.name;
+  body.password = 'changed';
+  body.items[0].id = 4;
+  assert.deepEqual([...inputs.secrets], ['hunter22']);
+  assert.ok(inputs.strings.includes("x' OR 1=1 --"));
+  assert.ok(inputs.idValues.has('3') && inputs.idValues.has('77') && !inputs.idValues.has('4'));
+});
+
+test('a body with an operator, a long list or a deep value is read at once', () => {
+  for (const body of [{ a: { $ne: 1 } }, { 'a[$ne]': '1' }, { a: Array(300).fill(1) }, { a: '['.repeat(300) }, { a: 'x'.repeat(5000) }, { a: new Date() }]) {
+    assert.equal(context.lazily({ body, path: '/' })._facts, null);
+  }
+});
+
+test('a statement that passed is let through without reading the request only when nothing can stand in it', () => {
+  const sqlGuard = require('../lib/guards/sql');
+  const sql = "SELECT * FROM unread WHERE name = '' OR '1'='1' AND id = ?";
+  const ask = (value, rows = []) => {
+    const inputs = context.lazily({ body: { q: value }, path: '/' });
+    inputs.mode = 'block';
+    require('../lib/stored').absorb(inputs, rows);
+    let stopped = false;
+    try { context.run(inputs, () => sqlGuard.check(sql, 'sqlite')); } catch (error) { if (!(error instanceof context.WiqaBlocked)) throw error; stopped = true; }
+    return { stopped, read: inputs._facts === null };
+  };
+  assert.deepEqual(ask('shoes'), { stopped: false, read: true });
+  assert.deepEqual(ask('shoes'), { stopped: false, read: false });
+  assert.ok(ask('shoes', [{ name: "' OR '1'='1" }]).stopped, 'read back from the database');
+  for (const value of ["' OR '1'='1", 'JyBPUiAnMSc9JzE=', "%27 OR '1'='1", '{"a": "\' OR \'1\'=\'1"}']) assert.ok(ask(value).stopped, value);
+});
+
+test('what is read late is what was sent: a header given twice is copied, and padding that trim() takes off hides nothing', () => {
+  const headers = { 'x-tenant': ['before'] };
+  const inputs = context.lazily({ path: '/', headers });
+  headers['x-tenant'][0] = 'after';
+  assert.ok(inputs.headerValues.has('before') && !inputs.headerValues.has('after'));
+  for (const text of ['\ufeffabc', 'a'.repeat(1001)]) assert.equal(context.lazily({ path: '/', body: { a: text } }).unreadEssence(), null);
+  assert.ok(context.lazily({ path: '/', body: { a: 'shoes' } }).unreadEssence());
+});
+
+test('the texts the engine is not sent are nothing in the essence', () => {
+  const engine = require('../lib/engine');
+  assert.equal(engine.essence(['name', 'a1', '0100', 'x_y', 'ordering']), '');
+  assert.ok(engine.essence(['name', 'UNION']).includes('union'));
+  assert.equal(engine.essenceKept(["x' or 1=1", 'name']), engine.essence(["x' or 1=1"]));
+  assert.equal(engine.essenceKept(["x' or 1=1"]), engine.essence(["x' or 1=1"]), 'the second time too');
+});
