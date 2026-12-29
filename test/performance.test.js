@@ -207,3 +207,11 @@ test('what is read late is what was sent: a header given twice is copied, and pa
   for (const text of ['\ufeffabc', 'a'.repeat(1001)]) assert.equal(context.lazily({ path: '/', body: { a: text } }).unreadEssence(), null);
   assert.ok(context.lazily({ path: '/', body: { a: 'shoes' } }).unreadEssence());
 });
+
+test('the texts the engine is not sent are nothing in the essence', () => {
+  const engine = require('../lib/engine');
+  assert.equal(engine.essence(['name', 'a1', '0100', 'x_y', 'ordering']), '');
+  assert.ok(engine.essence(['name', 'UNION']).includes('union'));
+  assert.equal(engine.essenceKept(["x' or 1=1", 'name']), engine.essence(["x' or 1=1"]));
+  assert.equal(engine.essenceKept(["x' or 1=1"]), engine.essence(["x' or 1=1"]), 'the second time too');
+});
