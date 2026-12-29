@@ -1,0 +1,23 @@
+name: load
+
+on:
+  push:
+    branches: [safer-faster]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  node:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: cargo install --locked oha
+      - run: bash .github/load/load.sh node "$GITHUB_WORKSPACE" "$RUNNER_TEMP/load-results"
+      - name: Add results to summary
+        if: always()
+        run: if [ -f "$RUNNER_TEMP/load-results/node-load.md" ]; then cat "$RUNNER_TEMP/load-results/node-load.md" >> "$GITHUB_STEP_SUMMARY"; fi
