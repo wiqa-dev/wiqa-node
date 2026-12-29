@@ -52,7 +52,7 @@ jobs:
       - run: npm ci
       - run: npm install --no-save sequelize pg-hstore knex mongoose pg-cursor pg-query-stream sqlite3
       - run: cd node_modules/sqlite3 && npx --yes prebuild-install -r napi
-      - run: node --test test/databases.test.js test/read-back.test.js
+      - run: node --test --test-force-exit test/databases.test.js test/read-back.test.js
       # the real libxmljs2 (native; npm does not run install scripts by itself)
       - run: npm install --no-save libxmljs2
       - run: cd node_modules/libxmljs2 && (npx --no-install prebuild-install || npx node-gyp rebuild)

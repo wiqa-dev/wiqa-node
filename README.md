@@ -19,7 +19,7 @@ The checks run in the Wiqa engine, written in Rust and compiled to WebAssembly (
 - Secrets in links stay out of the log: a password reset, an email confirmation or an invite link is written as `/reset/***`. Name links of your own in `hidePaths`.
 - A false alarm is gone: a visitor who typed just `order` or `from` was refused in block mode when a statement had a bound value named `:order_id` or `:from`.
 - Rows of a statement prepared when the server starts, or read with `iterate()`, are watched too: a dangerous text stored in one of them and glued into a later statement is caught.
-- 0.7.1: the same for rows read as a stream, through a cursor or one by one (mysql2, pg, sqlite3). `connection.prepare()` of mysql2 is judged.
+- 0.7.1: the same for rows read as a stream, through a cursor or one by one (mysql2, pg, sqlite3). `connection.prepare()` of mysql2 is judged. With `ownedBy(..., { sql: true })`, a prepared sqlite3 statement no longer throws.
 
 **Updating:** `npm install wiqa` keeps an older 0.x version that package.json already names. Use `npm install wiqa@latest`, then restart the app. Your code stays as it is. All changes: [releases](https://github.com/wiqa-dev/wiqa-node/releases).
 

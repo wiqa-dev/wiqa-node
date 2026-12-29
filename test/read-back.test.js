@@ -3,7 +3,7 @@
 // promise, an event, a stream, a cursor, one row at a time. Against real servers where WIQA_DATABASES=1 (CI).
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-require('..');
+const wiqa = require('..');
 const { RequestInputs, run, WiqaBlocked } = require('../lib/context');
 
 const skip = !process.env.WIQA_DATABASES && 'needs database servers';
@@ -90,7 +90,32 @@ test('sqlite3: every way to read rows', { skip }, async () => {
   await assert.rejects(run(request(), () => new Promise((resolve, reject) => {
     db.each(byId(1), (error, row) => { try { db.all(byName(row.n), (failed) => (failed ? reject(failed) : resolve())); } catch (refused) { reject(refused); } }, () => {});
   })), WiqaBlocked);
-  db.close();
+  db.close(() => {});
+});
+
+test('sqlite3: whose a record is, asked for a prepared statement', { skip }, async () => {
+  const sqlite3 = require('sqlite3');
+  wiqa.ownedBy('orders', 'user_id', { sql: true });
+  const db = new sqlite3.Database(':memory:');
+  await called((cb) => db.exec('CREATE TABLE orders (id INT, user_id INT, n TEXT); INSERT INTO orders VALUES (1, 7, 1), (2, 8, 2)', cb));
+  const as7 = (id, work) => { const inputs = request([String(id)]); inputs.idValues = new Set([String(id)]); return run(inputs, () => { wiqa.setUser(7); return work(id); }); };
+  const given = 'SELECT n FROM orders WHERE id = ?';
+  const ways = {
+    get: (id) => called((cb) => db.prepare(given).get(id, cb)).then((row) => row.n),
+    all: (id) => called((cb) => db.prepare(given).all([id], cb)).then((rows) => rows[0].n),
+    each: (id) => called((cb) => { let row; db.prepare(given).each(id, (error, one) => { row = one; }, (error) => cb(error, row)); }).then((row) => row.n),
+  };
+  for (const [name, read] of Object.entries(ways)) {
+    assert.equal(await as7(1, read), '1', name);
+    await assert.rejects(as7(2, read), WiqaBlocked, name);
+  }
+  // nobody waits for run(), and finalize() stands right behind it
+  const change = (id) => { const statement = db.prepare("UPDATE orders SET n = 'new' WHERE id = ?"); assert.equal(statement.run(id), statement); return called((cb) => statement.finalize(cb)); };
+  await as7(1, change);
+  await as7(2, change);
+  assert.deepEqual((await called((cb) => db.all('SELECT n FROM orders ORDER BY id', cb))).map((row) => row.n), ['new', '2']);
+  assert.equal(Object.hasOwn(db, 'emit'), false);
+  db.close(() => {});
 });
 
 test('pg keeps the rows of a Query the app gave no listener', () => {
