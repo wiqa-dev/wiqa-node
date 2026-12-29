@@ -9,14 +9,15 @@ SET GLOBAL max_connections = 500;
 CREATE DATABASE shop CHARACTER SET utf8mb4; USE shop;
 CREATE TABLE p (id INT PRIMARY KEY, name VARCHAR(100), note TEXT, KEY (name));
 INSERT INTO p WITH RECURSIVE n AS (SELECT 1 i UNION ALL SELECT i+1 FROM n WHERE i<500) SELECT i, CONCAT('منتج رقم ', i), 'وصف المنتج، مقاس ''كبير'' ولون أزرق وصف المنتج، مقاس ''كبير'' ولون أزرق' FROM n;
-CREATE USER shop@'%' IDENTIFIED BY 'shop'; GRANT ALL ON shop.* TO shop@'%';
+CREATE USER shop@'%' IDENTIFIED WITH mysql_native_password BY 'shop'; GRANT ALL ON shop.* TO shop@'%';
 SQL
 echo '{"name":"منتج رقم 7","phone":"0100","address":"شارع التحرير، الدور 3","note":"من فضلك '"'بسرعة'"'","items":[{"id":3,"qty":2},{"id":9,"qty":1}]}' > order.json
 echo '{"name":"x'"'"' OR 1=1 -- ","items":[{"id":3},{"id":9}]}' > attack.json
 declare -A PORT=([none]=18101 [wiqa]=18102 [other]=18103)
 case $L in
   node) npm init -y >/dev/null; npm i --silent express mysql2 @aikidosec/firewall; npm ls --depth=0;;
-  python) python3 -m venv v; v/bin/pip -q install flask gunicorn pymysql cryptography aikido_zen; v/bin/pip freeze | grep -i "flask\|zen\|pymysql\|gunicorn"; ln -s "$LIB/wiqa" wiqa;;
+  python) python3 -m venv v; v/bin/pip -q install flask gunicorn pymysql cryptography aikido_zen; v/bin/pip freeze | grep -i "flask\|zen\|pymysql\|gunicorn"; ln -s "$LIB/wiqa" wiqa
+    printf 'import aikido_zen.decorators.gunicorn as aik\n\n\n@aik.post_fork\ndef post_fork(server, worker):\n    pass\n' > zen.py;; # as their guide asks
   php) mkdir lib; cp -r "$LIB/src" "$LIB/composer.json" lib/; composer install -q --working-dir=lib --no-dev -o; export LIB=$W/lib
     cp -r /etc/php/8.3/fpm/conf.d clean
     curl -sLO https://github.com/AikidoSec/firewall-php/releases/download/v1.6.2/aikido-php-firewall.x86_64.deb; sudo dpkg -i -E aikido-php-firewall.x86_64.deb 2>&1 | tail -5; ls /etc/php/8.3/fpm/conf.d | grep -i aikido || true;;
@@ -25,9 +26,9 @@ for m in none wiqa other; do
   export MODE=$m PORT_=${PORT[$m]}; block=; [ $m = other ] && block="AIKIDO_BLOCK=true"
   case $L in
     node) env $block PORT=$PORT_ node --no-warnings app.js > $m.log 2>&1 & ;;
-    python) env $block v/bin/gunicorn -w 4 --threads 8 -b 127.0.0.1:$PORT_ --backlog 2048 app:app > $m.log 2>&1 & ;;
+    python) conf=; [ $m = other ] && conf='-c zen.py'; env $block v/bin/gunicorn $conf -w 4 --threads 8 -b 127.0.0.1:$PORT_ --backlog 2048 app:app > $m.log 2>&1 & ;;
     php)
-      printf '[global]\ndaemonize=no\nerror_log=%s\n[w]\nlisten=%s\nlisten.backlog=2048\npm=static\npm.max_children=16\nclear_env=no\ncatch_workers_output=yes\nphp_admin_value[opcache.enable]=1\nphp_admin_value[opcache.validate_timestamps]=0\n' $W/$m.fpm.log $W/$m.sock > $m.conf
+      printf '[global]\ndaemonize=no\nerror_log=%s\n[w]\nlisten=%s\nlisten.backlog=2048\npm=static\npm.max_children=16\nclear_env=no\ncatch_workers_output=yes\nphp_admin_value[opcache.validate_timestamps]=0\n' $W/$m.fpm.log $W/$m.sock > $m.conf
       scan=$W/clean; [ $m = other ] && scan=/etc/php/8.3/fpm/conf.d
       env $block STATE=$W/state PHP_INI_SCAN_DIR=$scan /usr/sbin/php-fpm8.3 -F -y $m.conf > $m.log 2>&1 &
       cat > $m.nginx <<N
@@ -39,6 +40,7 @@ N
   esac
 done
 sleep 8
+[ $L != php ] || PHP_INI_SCAN_DIR=$W/clean php-fpm8.3 -i | grep -E '^opcache.enable |^aikido' || true
 J='content-type: application/json'
 for m in none wiqa other; do
   u=http://127.0.0.1:${PORT[$m]}
